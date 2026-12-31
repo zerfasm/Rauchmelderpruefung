@@ -12,6 +12,8 @@ declare(strict_types=1);
  */
 class Rauchmelderpruefung extends IPSModule
 {
+    private const RESULTS = ['ok', 'defect'];
+    private const ROLES = ['Eigentümer', 'Mieter'];
     private const SOON_DAYS = 30;        // „Bald fällig“ in der Kachel
     private const DOUBLE_TAP = 60;       // Sekunden, in denen ein zweiter Druck ignoriert wird
     private const DAILY_HOUR = 9;        // tägliche Kontrolle, nicht nachts, damit kein Push weckt
@@ -34,7 +36,7 @@ class Rauchmelderpruefung extends IPSModule
         $this->RegisterPropertyInteger('MessageInstanceID', 0);
         $this->RegisterPropertyString('MessageSeverity', 'WARNING');
 
-        // Prüfungen: [{id, nr, t, floor, room}], bleiben in der Symcon-Sicherung enthalten
+        // Prüfungen: [{id, nr, t, floor, room, c, r, by}], bleiben in der Symcon-Sicherung enthalten
         $this->RegisterAttributeString('Log', '[]');
         // Offene Meldungen in der Meldezentrale: Schlüssel => Instanz-ID
         $this->RegisterAttributeString('Sent', '{}');
@@ -56,7 +58,8 @@ class Rauchmelderpruefung extends IPSModule
 
         $this->RegisterVariableInteger('ChecksDue', 'Prüfungen fällig', '', 1);
         $this->RegisterVariableInteger('ReplacementsDue', 'Austausch fällig', '', 2);
-        $this->RegisterVariableString('Reminder', 'Erinnerung', '', 3);
+        $this->RegisterVariableInteger('Defects', 'Mängel', '', 3);
+        $this->RegisterVariableString('Reminder', 'Erinnerung', '', 4);
 
         $errors = [];
         $count = count($this->GetDetectors($errors));
@@ -81,15 +84,7 @@ class Rauchmelderpruefung extends IPSModule
     {
         switch ($Ident) {
             case 'Check':
-                $this->Check((string) $Value);
-                break;
-            case 'AddCheck':
-                $data = json_decode((string) $Value, true);
-                $time = DateTime::createFromFormat('!Y-m-d\TH:i', substr((string) ($data['t'] ?? ''), 0, 16));
-                if (!is_array($data) || $time === false) {
-                    throw new Exception('Ungültiges Datum');
-                }
-                $this->AddCheck((string) ($data['nr'] ?? ''), $time->getTimestamp());
+                $this->CheckFromTile(json_decode((string) $Value, true));
                 break;
             case 'DeleteCheck':
                 $this->DeleteCheck((int) $Value);
@@ -106,7 +101,7 @@ class Rauchmelderpruefung extends IPSModule
     /** Prüfung mit aktuellem Datum und aktueller Uhrzeit eintragen. */
     public function Check(string $Number): bool
     {
-        return $this->Store($Number, $this->Now(), true);
+        return $this->Store($Number, $this->Now(), true, []);
     }
 
     /** Prüfung mit einem früheren Zeitpunkt (Unix-Zeitstempel) nachtragen. */
@@ -115,7 +110,7 @@ class Rauchmelderpruefung extends IPSModule
         if ($Timestamp <= 0 || $Timestamp > $this->Now()) {
             throw new Exception('Der Zeitpunkt der Prüfung darf nicht in der Zukunft liegen');
         }
-        return $this->Store($Number, $Timestamp, false);
+        return $this->Store($Number, $Timestamp, false, []);
     }
 
     /** Einen Eintrag aus dem Protokoll entfernen (Fehleingabe). */
@@ -130,7 +125,8 @@ class Rauchmelderpruefung extends IPSModule
         return $deleted;
     }
 
-    /** Alle Prüfungen als JSON, neueste zuerst: id, nr, t (Unix-Zeit), floor, room. */
+    /** Alle Prüfungen als JSON, neueste zuerst: id, nr, t (Unix-Zeit), floor, room
+     *  und bei Prüfungen aus der Kachel c (drei Häkchen), r (ok, defect), by (Rolle). */
     public function GetLog(): string
     {
         return json_encode($this->ReadLog(), JSON_UNESCAPED_UNICODE);
@@ -145,10 +141,17 @@ class Rauchmelderpruefung extends IPSModule
         $messages = [];
         $checks = 0;
         $replacements = 0;
+        $defects = 0;
         foreach ($data['detectors'] as $d) {
             $name = $this->DisplayName($d);
-            if ($d['level'] === 0) {
+            if ($d['due'] <= $this->Day($this->Now())) {
                 $checks++;
+            }
+            if ($d['defect']) {
+                $defects++;
+                $text = 'Rauchmelder ' . $name . ': Mangel bei der Prüfung am ' . $this->FormatDate($d['last']) . ', bitte beheben und erneut prüfen';
+                $messages[$this->MessageKey('MANGEL', $d['nr'])] = $text;
+                $lines[] = $text;
             }
             if ($d['remind']) {
                 $text = 'Rauchmelder ' . $name . ' prüfen: '
@@ -167,6 +170,7 @@ class Rauchmelderpruefung extends IPSModule
         $reminder = $lines ? implode("\n", $lines) : 'Nichts fällig';
         $this->SetValue('ChecksDue', $checks);
         $this->SetValue('ReplacementsDue', $replacements);
+        $this->SetValue('Defects', $defects);
         $this->SetValue('Reminder', $reminder);
 
         $this->UpdateVisualizationValue(json_encode($data, JSON_UNESCAPED_UNICODE));
@@ -186,7 +190,31 @@ class Rauchmelderpruefung extends IPSModule
     // Protokoll
     // ------------------------------------------------------------------
 
-    private function Store(string $number, int $timestamp, bool $now): bool
+    /** Prüfung aus der Kachel: Häkchen, Ergebnis, Rolle und wahlweise ein früherer Zeitpunkt */
+    private function CheckFromTile($data): void
+    {
+        $checks = $data['c'] ?? null;
+        if (!is_array($data) || !is_array($checks) || count($checks) !== 3
+            || !in_array($data['r'] ?? '', self::RESULTS, true) || !in_array($data['by'] ?? '', self::ROLES, true)) {
+            throw new Exception('Unvollständige Prüfung');
+        }
+        $checks = array_map(fn ($c) => $c === true, array_values($checks));
+        if ($data['r'] === 'ok' && in_array(false, $checks, true)) {
+            throw new Exception('OK ist nur möglich, wenn alle drei Punkte abgehakt sind');
+        }
+        $timestamp = $this->Now();
+        $now = ($data['t'] ?? '') === '';
+        if (!$now) {
+            $time = DateTime::createFromFormat('!Y-m-d\\TH:i', substr((string) $data['t'], 0, 16));
+            if ($time === false || $time->getTimestamp() <= 0 || $time->getTimestamp() > $timestamp) {
+                throw new Exception('Ungültiger Zeitpunkt');
+            }
+            $timestamp = $time->getTimestamp();
+        }
+        $this->Store((string) ($data['nr'] ?? ''), $timestamp, $now, ['c' => $checks, 'r' => $data['r'], 'by' => $data['by']]);
+    }
+
+    private function Store(string $number, int $timestamp, bool $now, array $details): bool
     {
         $number = trim($number);
         $errors = [];
@@ -200,7 +228,7 @@ class Rauchmelderpruefung extends IPSModule
             throw new Exception('Rauchmelder nicht gefunden: ' . $number);
         }
 
-        $stored = $this->ChangeLog(function (array &$log) use ($detector, $timestamp, $now) {
+        $stored = $this->ChangeLog(function (array &$log) use ($detector, $timestamp, $now, $details) {
             $id = 0;
             foreach ($log as $e) {
                 $id = max($id, $e['id']);
@@ -208,11 +236,12 @@ class Rauchmelderpruefung extends IPSModule
                     continue;
                 }
                 $gap = abs($timestamp - $e['t']);
-                if ($gap === 0 || ($now && $gap < self::DOUBLE_TAP)) {
+                $same = ($e['r'] ?? '') === ($details['r'] ?? '');
+                if ($same && ($gap === 0 || ($now && $gap < self::DOUBLE_TAP))) {
                     return false;
                 }
             }
-            $log[] = ['id' => $id + 1, 'nr' => $detector['nr'], 't' => $timestamp, 'floor' => $detector['floor'], 'room' => $detector['room']];
+            $log[] = ['id' => $id + 1, 'nr' => $detector['nr'], 't' => $timestamp, 'floor' => $detector['floor'], 'room' => $detector['room']] + $details;
             usort($log, fn ($a, $b) => [$b['t'], $b['id']] <=> [$a['t'], $a['id']]);
             return true;
         });
@@ -294,9 +323,12 @@ class Rauchmelderpruefung extends IPSModule
         $detectors = [];
         foreach ($this->GetDetectors($errors) as $d) {
             $last = 0;
-            foreach ($log as $e) {
+            $defect = false;
+            foreach ($log as $e) { // neueste zuerst
                 if ($e['nr'] === $d['nr']) {
-                    $last = max($last, $e['t']);
+                    $last = $e['t'];
+                    $defect = ($e['r'] ?? 'ok') === 'defect';
+                    break;
                 }
             }
             $due = $last === 0 ? 0 : $this->AddMonths($this->Day($last), $interval);
@@ -304,7 +336,8 @@ class Rauchmelderpruefung extends IPSModule
             $detectors[] = $d + [
                 'last'       => $last,
                 'due'        => $due,
-                'level'      => $due <= $today ? 0 : ($remind || $due <= $soon ? 1 : 2), // 0 fällig, 1 bald, 2 in Ordnung
+                'defect'     => $defect,
+                'level'      => $defect || $due <= $today ? 0 : ($remind || $due <= $soon ? 1 : 2), // 0 fällig oder Mangel, 1 bald, 2 in Ordnung
                 'remind'     => $remind,
                 'dueToday'   => $due === $today,
                 'replaceDue' => $d['replaceBy'] > 0 && $today >= $this->AddMonths($d['replaceBy'], -$lead),

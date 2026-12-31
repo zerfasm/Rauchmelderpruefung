@@ -20,8 +20,9 @@ Voraussetzung: IP-Symcon 7.1 oder neuer (Kachel-Visualisierung).
 
 Aufbau, Schrift und Farben wie im Batteriemonitor der Meldezentrale. Ein Klick auf eine Spaltenüberschrift sortiert die Liste.
 
-- **Geprüft** trägt Datum und Uhrzeit sofort ein. **Rückgängig** (30 Sekunden sichtbar) nimmt den Eintrag zurück.
-- **Prüfungen** zeigt die früheren Prüfungen des Melders. Dort lässt sich eine Prüfung nachtragen oder ein falscher Eintrag löschen.
+- **Prüfen** öffnet das Formular unter dem Melder: drei Häkchen (Öffnungen & 50 cm frei, Keine Schäden / entstaubt, Prüftaste / Signal OK), Ergebnis OK oder Mangel, prüfende Person Eigentümer oder Mieter. OK geht nur, wenn alle drei Punkte abgehakt sind. Die Person merkt sich die Kachel pro Gerät.
+- **Prüfung speichern** trägt Datum und Uhrzeit automatisch ein. Für eine nachgetragene Prüfung vorher unter „Früherer Zeitpunkt“ das Datum wählen. **Rückgängig** (30 Sekunden sichtbar) nimmt den Eintrag zurück.
+- **Prüfungen** zeigt die früheren Prüfungen des Melders, dort lässt sich ein falscher Eintrag löschen.
 - **Protokoll** zeigt alle Prüfungen mit „Austauschbar bis“. Unter „Prüfungen im Protokoll anzeigen“ in der Instanz wählst du die Ansicht:
   - **nebeneinander** (Vorgabe): eine Zeile pro Melder, eine Spalte pro Jahr ab der ersten Prüfung, mindestens 10 Jahre. Fehlt die fällige Prüfung im laufenden Jahr, steht dort „offen“. Falsche Einträge löschst du in der Melderliste unter „Prüfungen“.
   - **untereinander**: eine Zeile pro Prüfung, neueste zuerst, mit Knopf zum Löschen.
@@ -35,6 +36,7 @@ Den Ordner durch die neue Version ersetzen und Symcon neu starten. Melder und Pr
 ## Erinnerungen
 
 - **Prüfung:** Abstand (Vorgabe 12 Monate) und Vorlauf (Vorgabe 0 Tage) sind in der Instanz einstellbar. Melder ohne eingetragene Prüfung sind sofort fällig. Spätestens 30 Tage vorher steht der Melder unter „bald fällig“.
+- **Mangel:** Ein Melder mit Mangel bleibt rot und in der Erinnerung, bis er wieder mit OK geprüft wurde.
 - **Austausch:** so viele Monate vor dem Austauschdatum, wie in der Instanz eingestellt (Vorgabe 3). Nach dem Tausch das neue Datum eintragen, dann ist die Erinnerung erledigt.
 - Kontrolliert wird täglich um 9 Uhr und bei jeder Eingabe.
 - **Meldezentrale:** Ist das Meldeprotokoll IP-Symcon installiert, erscheint jede Erinnerung dort als offene Meldung mit dem Thema „Wartung“ und wird automatisch beendet. Schweregrad ist „Warnung“ (einstellbar). Für einen Push muss dieser Schweregrad im Meldeprotokoll unter „Push-Benachrichtigungen“ angehakt sein.
@@ -48,7 +50,7 @@ Den Ordner durch die neue Version ersetzen und Symcon neu starten. Melder und Pr
 
 | Funktion | Zweck |
 |---|---|
-| `RMP_Check($id, 'RM-01')` | Prüfung jetzt eintragen |
+| `RMP_Check($id, 'RM-01')` | Prüfung jetzt eintragen (ohne Häkchen, zählt als OK) |
 | `RMP_AddCheck($id, 'RM-01', $zeitstempel)` | Prüfung nachtragen |
 | `RMP_DeleteCheck($id, $eintragID)` | Eintrag löschen |
 | `RMP_GetLog($id)` | Protokoll als JSON |

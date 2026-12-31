@@ -2,7 +2,7 @@
     "elements": [
         {
             "type": "Label",
-            "caption": "Jeden Rauchmelder einmal eintragen. Die Prüfungen werden danach in der Kachel mit „Geprüft“ protokolliert."
+            "caption": "Jeden Rauchmelder einmal eintragen. Die Prüfungen werden danach in der Kachel mit „Prüfen“ protokolliert."
         },
         {
             "type": "List",

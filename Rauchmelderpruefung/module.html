@@ -34,14 +34,25 @@
     .sub { display: none; font-size: .85em; opacity: .7; }
     .det td { background: rgba(128,128,128,.08); padding: 8px 10px; }
     .entry { display: flex; gap: 12px; align-items: center; margin-bottom: 4px; }
-    .back { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
-    .back input { padding: 3px 8px; border-radius: 6px; border: 1px solid rgba(128,128,128,.5); max-width: 100%; }
     /* Protokoll nebeneinander: Nummer bleibt beim seitlichen Scrollen stehen */
     .grid .num { position: sticky; left: 0; z-index: 1; min-width: 130px; opacity: 1; background: var(--card-color, Canvas); }
     .grid .yr { white-space: nowrap; padding-left: 10px; min-width: 96px; }
     .grid .now { background: rgba(128,128,128,.1); }
+    .grid .yr .res { opacity: 1; }
+    .grid .yr div + div { margin-top: 6px; }
+    .grid td { vertical-align: top; }
+    th.pt { white-space: normal; max-width: 130px; }
+    #key { margin-top: 8px; font-size: .8em; opacity: .7; }
     .grid .yr small { display: block; font-size: .85em; opacity: .7; }
+    .form { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+    .form label { display: inline-flex; gap: 8px; align-items: center; margin-right: 16px; cursor: pointer; }
+    .form input[type=checkbox], .form input[type=radio] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent-color, #00cdab); }
+    .form input[type=datetime-local] { padding: 3px 8px; border-radius: 6px; border: 1px solid rgba(128,128,128,.5); }
+    .save { background: var(--accent-color, #00cdab); color: var(--on-accent-color, #fff); border-color: transparent; font-weight: 700; padding: 6px 14px; }
+    .ctr { text-align: center; }
+    .grn { color: var(--grn); font-weight: 700; }
     [hidden] { display: none !important; }
+    .form .cap { display: inline-block; min-width: 170px; font-weight: 700; }
     /* Schmale Kachel (Handy): Nebenspalten wandern unter die Nummer */
     @media (max-width: 760px) {
         .w { display: none; }
@@ -50,6 +61,7 @@
         .num { overflow-wrap: anywhere; }
         #sum span { font-size: .8em; }
         .btn { padding: 7px 10px; }
+        .form .cap { display: block; }
         .act .btn { display: block; width: 100%; margin: 3px 0; text-align: center; }
     }
     /* Kleine Kachel: nur die Zahlen */
@@ -72,14 +84,15 @@
     let data = { detectors: [], log: [] };
     let tab = 1, sel = null, ask = null, last = null;
     let pending = null; // {nr, ids}: auf die Bestätigung des Servers warten
-    let draft = '';
+    let form = null; // offenes Prüfformular: {nr, c, r, by, t}
+    const roleKey = 'rauchmelder-rolle';
 
     function handleMessage(msg) {
         data = typeof msg === 'string' ? JSON.parse(msg) : msg;
         if (pending) {
             const e = data.log.find(x => x.nr === pending.nr && !pending.ids.includes(x.id));
             if (e) {
-                last = e; draft = '';
+                last = e; form = null;
                 setTimeout(() => { if (last && last.id === e.id) { last = null; $('toast').hidden = true; } }, 30000); // danach über „Löschen“
             }
             pending = null;
@@ -88,11 +101,13 @@
         render();
     }
 
-    const LABELS = ['fällig', 'bald fällig', 'geprüft'];
+    const POINTS = ['Öffnungen & 50 cm frei', 'Keine Schäden / entstaubt', 'Prüftaste / Signal OK'];
+    const ROLES = ['Eigentümer', 'Mieter'];
+    const LABELS = ['fällig oder Mangel', 'bald fällig', 'geprüft'];
     // Spalten: [Überschrift, Sortierwert, Klasse]
     const COLS = {
         1: [['Status', d => d.level], ['Nummer', d => d.nr], ['Raum', d => d.room, 'w'], ['Geschoss', d => d.floor, 'w'], ['Letzte Prüfung', d => d.last, 'w'], ['Nächste Prüfung', d => d.due, 'w'], ['Austausch bis', d => d.replaceBy || Infinity, 'w'], ['']],
-        2: [['Datum', e => e.t], ['Austauschbar bis', e => replaceOf(e.nr).replaceBy || Infinity, 'w'], ['Nummer', e => e.nr], ['Raum', e => e.room, 'w'], ['Geschoss', e => e.floor, 'w'], ['']],
+        2: [['Datum', e => e.t], ['Austauschbar bis', e => replaceOf(e.nr).replaceBy || Infinity, 'w'], ['Nummer', e => e.nr], ['Raum', e => e.room, 'w'], ['Geschoss', e => e.floor, 'w'], ...POINTS.map((p, i) => [p, e => e.c ? Number(e.c[i]) : -1, 'w ctr pt']), ['Ergebnis', e => e.r || ''], ['Geprüft durch', e => e.by || '', 'w'], ['']],
         3: [['Nummer', d => d.nr, 'num'], ['Raum', d => d.room, 'w'], ['Geschoss', d => d.floor, 'w'], ['Austauschbar bis', d => d.replaceBy || Infinity, 'w']]
     };
     const sort = { 1: null, 2: null, 3: null }; // [Spalte, 1 | -1]
@@ -112,11 +127,26 @@
 
     const delButton = id => '<button class="btn" data-del="' + id + '">' + (ask === id ? 'Sicher?' : 'Löschen') + '</button>';
 
+    const box = v => '<span title="' + (v ? 'ja' : 'nein') + '">' + (v ? '☑' : '☐') + '</span>';
+    const result = e => !e.r ? mut('–') : e.r === 'ok' ? '<span class="grn">OK</span>' : '<span class="red">Mangel</span>';
+    const boxes = e => e.c ? '<span title="' + esc(POINTS.map((p, i) => p + ': ' + (e.c[i] ? 'ja' : 'nein')).join('\n')) + '">' + e.c.map(v => v ? '☑' : '☐').join('') + '</span> ' : '';
+
     function detail(d) {
         const log = data.log.filter(e => e.nr === d.nr);
         return '<tr class="det"><td colspan="8">'
-            + (log.length ? log.map(e => '<div class="entry"><span>' + esc(e.text) + '</span>' + delButton(e.id) + '</div>').join('') : mut('Noch keine Prüfung eingetragen'))
-            + '<div class="back"><label for="when">Prüfung nachtragen</label><input id="when" type="datetime-local" value="' + esc(draft) + '"><button class="btn" data-add="1">Eintragen</button></div></td></tr>';
+            + (log.length ? log.map(e => '<div class="entry"><span>' + esc(e.text) + '</span><span>' + boxes(e) + result(e) + '</span>' + (e.by ? '<span>' + esc(e.by) + '</span>' : '') + delButton(e.id) + '</div>').join('') : mut('Noch keine Prüfung eingetragen')) + '</td></tr>';
+    }
+
+    /** Prüfformular unter der Zeile. OK geht erst, wenn alle drei Punkte abgehakt sind. */
+    function formRow() {
+        const all = form.c.every(Boolean), ready = form.r && form.by;
+        const radio = (name, value, text, off) => '<label><input type="radio" id="' + name + '-' + value + '" name="' + name + '" value="' + value + '"' + (form[name] === value ? ' checked' : '') + (off ? ' disabled' : '') + '>' + text + '</label>';
+        return '<tr class="det"><td colspan="8"><div class="form">'
+            + POINTS.map((p, i) => '<label><input type="checkbox" id="c-' + i + '" data-c="' + i + '"' + (form.c[i] ? ' checked' : '') + '>' + esc(p) + '</label>').join('')
+            + '<div><span class="cap">Ergebnis</span>' + radio('r', 'ok', 'OK', !all) + radio('r', 'defect', 'Mangel') + '</div>'
+            + '<div><span class="cap">Prüfende Person</span>' + ROLES.map(x => radio('by', x, x)).join('') + '</div>'
+            + '<div><label for="when"><span class="cap">Früherer Zeitpunkt</span></label><input id="when" type="datetime-local" value="' + esc(form.t) + '"> ' + mut('leer = jetzt') + '</div>'
+            + '<div><button class="btn save" data-save="1"' + (ready && !pending ? '' : ' disabled') + '>Prüfung speichern</button> <button class="btn" data-cancel="1">Abbrechen</button></div></div></td></tr>';
     }
 
     function replaceText(d) {
@@ -127,7 +157,7 @@
     function logRows() {
         return head() + sorted(data.log).map(e => {
             const rep = replaceText(replaceOf(e.nr));
-            return '<tr><td class="nw">' + esc(e.text) + '</td><td class="w nw">' + rep + '</td><td class="num">' + esc(e.nr) + '<span class="sub">' + esc([e.room, e.floor].filter(Boolean).join(' · ')) + '</span><span class="sub">Austauschbar bis: ' + rep + '</span></td><td class="w">' + esc(e.room) + '</td><td class="w">' + esc(e.floor) + '</td><td class="act">' + delButton(e.id) + '</td></tr>';
+            return '<tr><td class="nw">' + esc(e.text) + '</td><td class="w nw">' + rep + '</td><td class="num">' + esc(e.nr) + '<span class="sub">' + esc([e.room, e.floor].filter(Boolean).join(' · ')) + '</span><span class="sub">Austauschbar bis: ' + rep + '</span></td><td class="w">' + esc(e.room) + '</td><td class="w">' + esc(e.floor) + '</td>' + POINTS.map((p, i) => '<td class="w ctr">' + (e.c ? box(e.c[i]) : mut('–')) + '</td>').join('') + '<td class="nw">' + result(e) + '<span class="sub">' + boxes(e) + esc(e.by || '') + '</span></td><td class="w">' + (e.by ? esc(e.by) : mut('–')) + '</td><td class="act">' + delButton(e.id) + '</td></tr>';
         }).join('');
     }
 
@@ -139,7 +169,7 @@
         // entfernte Melder mit alten Prüfungen bleiben im Protokoll
         const rows = [...data.detectors];
         data.log.forEach(e => { if (!rows.some(d => d.nr === e.nr)) rows.push({ nr: e.nr, room: e.room, floor: e.floor, level: 2 }); });
-        const cell = (d, y) => data.log.filter(e => e.nr === d.nr && yearOf(e) === y).map(e => { const [day, time] = e.text.split(', '); return '<div>' + day + '<small>' + time + '</small></div>'; }).join('')
+        const cell = (d, y) => data.log.filter(e => e.nr === d.nr && yearOf(e) === y).map(e => { const [day, time] = e.text.split(', '); return '<div>' + day + '<small>' + time + '</small>' + (e.r ? '<small class="res">' + boxes(e) + result(e) + '</small><small>' + esc(e.by) + '</small>' : '') + '</div>'; }).join('')
             || (y === data.year && d.level === 0 ? '<span class="red">offen</span>' : y <= data.year ? mut('–') : '');
         const cls = y => 'yr' + (y === data.year ? ' now' : '');
         return head(years.map(y => '<th class="' + cls(y) + '">' + y + '</th>').join(''))
@@ -149,13 +179,13 @@
 
     function row(d) {
         const last = d.last ? esc(d.lastText) : mut('noch nie');
-        const next = !d.last ? '<span class="red">jetzt</span>' : d.level === 0 ? '<span class="red">' + (d.dueToday ? 'heute' : 'seit ' + d.dueText) + '</span>' : d.dueText;
+        const next = d.defect ? '<span class="red">Mangel beheben</span>' : !d.last ? '<span class="red">jetzt</span>' : d.level === 0 ? '<span class="red">' + (d.dueToday ? 'heute' : 'seit ' + d.dueText) + '</span>' : d.dueText;
         const rep = replaceText(d);
-        return '<tr><td class="nw" style="--c:' + COLORS[d.level] + '"><span class="dot"></span>' + '<span class="w">' + LABELS[d.level] + '</span></td>'
+        return '<tr><td class="nw" style="--c:' + COLORS[d.level] + '"><span class="dot"></span>' + '<span class="w">' + (d.defect ? 'Mangel' : d.level ? LABELS[d.level] : 'fällig') + '</span></td>'
             + '<td class="num">' + esc(d.nr) + '<span class="sub">' + esc([d.room, d.floor].filter(Boolean).join(' · ')) + '</span><span class="sub">Letzte Prüfung: ' + last + '</span><span class="sub">Nächste Prüfung: ' + next + '</span><span class="sub">Austausch bis: ' + rep + '</span></td>'
             + '<td class="w">' + esc(d.room) + '</td><td class="w">' + esc(d.floor) + '</td><td class="w nw">' + last + '</td><td class="w nw">' + next + '</td><td class="w nw">' + rep + '</td>'
-            + '<td class="act"><button class="btn" data-check="' + esc(d.nr) + '"' + (pending ? ' disabled' : '') + '>Geprüft</button> <button class="btn" data-sel="' + esc(d.nr) + '" aria-expanded="' + (sel === d.nr) + '">Prüfungen</button></td></tr>'
-            + (sel === d.nr ? detail(d) : '');
+            + '<td class="act"><button class="btn" data-check="' + esc(d.nr) + '" aria-expanded="' + (!!form && form.nr === d.nr) + '">Prüfen</button> <button class="btn" data-sel="' + esc(d.nr) + '" aria-expanded="' + (sel === d.nr) + '">Prüfungen</button></td></tr>'
+            + (form && form.nr === d.nr ? formRow() : '') + (sel === d.nr ? detail(d) : '');
     }
 
     // Kleine Kachel nur mit Zahlen; Tippen darauf öffnet die Liste
@@ -170,20 +200,22 @@
             .map(x => '<div style="--c:' + x[2] + '"><b>' + x[0] + '</b><span>' + x[1] + '</span></div>').join('');
         $('sum').hidden = tab === 2 && !document.body.classList.contains('compact');
 
-        const due = data.detectors.filter(d => d.remind), rep = data.detectors.filter(d => d.replaceDue);
-        $('warn').hidden = tab === 2 || (!due.length && !rep.length);
-        $('warn').innerHTML = (due.length ? '<div><b>' + (data.yearly ? 'Jährliche Prüfung' : 'Prüfung') + ' fällig:</b> ' + due.map(d => esc((d.nr + ' ' + d.room).trim()) + (d.level ? ' (am ' + d.dueText + ')' : '')).join(', ') + '</div>' : '')
+        const bad = data.detectors.filter(d => d.defect), due = data.detectors.filter(d => d.remind), rep = data.detectors.filter(d => d.replaceDue);
+        $('warn').hidden = tab === 2 || (!bad.length && !due.length && !rep.length);
+        $('warn').innerHTML = (bad.length ? '<div><b>Mangel festgestellt:</b> ' + bad.map(d => esc((d.nr + ' ' + d.room).trim())).join(', ') + '. Bitte beheben und erneut prüfen.</div>' : '')
+            + (due.length ? '<div><b>' + (data.yearly ? 'Jährliche Prüfung' : 'Prüfung') + ' fällig:</b> ' + due.map(d => esc((d.nr + ' ' + d.room).trim()) + (d.level ? ' (am ' + d.dueText + ')' : '')).join(', ') + '</div>' : '')
             + rep.map(d => '<div><b>Rauchmelder austauschen:</b> ' + esc([(d.nr + ' ' + d.room).trim(), d.floor].filter(Boolean).join(', ')) + '. ' + (d.expired ? 'Abgelaufen am ' : 'Läuft ab am ') + d.replaceText + '</div>').join('');
 
         $('toast').hidden = !last;
-        if (last) $('toast').innerHTML = '<span>' + esc(last.nr) + ' eingetragen: ' + esc(last.text) + '</span><button class="btn" id="undo">Rückgängig</button>';
+        if (last) $('toast').innerHTML = '<span>' + esc(last.nr) + ' eingetragen: ' + esc(last.text) + (last.r ? ', ' + (last.r === 'ok' ? 'OK' : 'Mangel') : '') + '</span><button class="btn" id="undo">Rückgängig</button>';
 
         $('t1').className = 'tab' + (tab === 1 ? ' on' : '');
         $('t2').className = 'tab' + (tab === 2 ? ' on' : '');
         const empty = tab === 1 ? !data.detectors.length : !data.log.length && !(view() === 3 && data.detectors.length);
         $('table').innerHTML = '<table class="' + (view() === 3 ? 'grid' : '') + '">' + (empty
             ? '<tr><td class="mut">' + (tab === 1 ? 'Noch keine Rauchmelder angelegt. Bitte in der Instanz eintragen.' : 'Noch keine Prüfungen eingetragen') + '</td></tr>'
-            : tab === 1 ? head() + sorted(data.detectors).map(row).join('') : view() === 2 ? logRows() : logGrid()) + '</table>';
+            : tab === 1 ? head() + sorted(data.detectors).map(row).join('') : view() === 2 ? logRows() : logGrid()) + '</table>'
+            + (view() === 3 && data.log.some(e => e.c) ? '<div id="key">Häkchen von links: ' + POINTS.map(esc).join(' · ') + '</div>' : '');
     }
 
     function send(nr, ident, value) {
@@ -193,16 +225,39 @@
         setTimeout(() => { if (pending === mine) { pending = null; render(); } }, 5000); // Server antwortet nicht: Knöpfe wieder freigeben
     }
 
-    $('table').addEventListener('input', e => { if (e.target.id === 'when') draft = e.target.value; });
+    $('table').addEventListener('change', e => {
+        const t = e.target;
+        if (!form) return;
+        if (t.id === 'when') { form.t = t.value; return; }
+        if (t.dataset.c !== undefined) {
+            form.c[t.dataset.c] = t.checked;
+            if (form.c.every(Boolean)) form.r = form.r || 'ok'; else if (form.r === 'ok') form.r = '';
+        } else if (t.type === 'radio') {
+            form[t.name] = t.value;
+            if (t.name === 'by') try { localStorage.setItem(roleKey, t.value); } catch (x) {}
+        }
+        render();
+        $(t.id).focus();
+    });
     $('table').addEventListener('click', e => {
         const b = e.target.closest('button');
         if (!b) return;
         const s = b.dataset;
         if (s.check !== undefined) {
-            send(s.check, 'Check', s.check);
+            let by = '';
+            try { by = localStorage.getItem(roleKey) || ''; } catch (x) {}
+            form = form && form.nr === s.check ? null : { nr: s.check, c: [false, false, false], r: '', by: ROLES.includes(by) ? by : '', t: '' };
+            sel = null; ask = null;
+            render();
+        } else if (s.cancel) {
+            form = null;
+            render();
+        } else if (s.save) {
+            if (form.t && !(new Date(form.t) <= new Date())) { $('when').focus(); return; }
+            send(form.nr, 'Check', JSON.stringify(form));
         } else if (s.sel !== undefined) {
             const nr = s.sel;
-            sel = sel === nr ? null : nr; ask = null; draft = '';
+            sel = sel === nr ? null : nr; ask = null; form = null;
             render();
         } else if (s.sort !== undefined) {
             const i = Number(s.sort), old = sort[view()];
@@ -211,9 +266,6 @@
         } else if (s.del !== undefined) {
             const id = Number(s.del);
             if (ask === id) { ask = null; requestAction('DeleteCheck', id); } else { ask = id; render(); }
-        } else if (s.add !== undefined) {
-            if (draft && new Date(draft) <= new Date()) send(sel, 'AddCheck', JSON.stringify({ nr: sel, t: draft }));
-            else $('when').focus();
         }
     });
     $('toast').addEventListener('click', e => { if (e.target.id === 'undo' && last) { requestAction('DeleteCheck', last.id); } });
