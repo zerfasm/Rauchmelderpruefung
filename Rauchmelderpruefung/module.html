@@ -148,7 +148,7 @@
             + POINTS.map((p, i) => '<label><input type="checkbox" id="c-' + i + '" data-c="' + i + '"' + (form.c[i] ? ' checked' : '') + '>' + esc(p) + '</label>').join('')
             + '<div><span class="cap">Ergebnis</span>' + radio('r', 'ok', 'OK', !all) + radio('r', 'defect', 'Mangel') + '</div>'
             + '<div><span class="cap">Prüfende Person</span>' + ROLES.map(x => radio('by', x, x)).join('') + '</div>'
-            + '<div><label for="when"><span class="cap">Früherer Zeitpunkt</span></label><input id="when" type="datetime-local" value="' + esc(form.t) + '"> ' + mut('leer = jetzt') + '</div>'
+            + '<div><label for="when"><span class="cap">Früherer Zeitpunkt</span></label><input id="when" type="datetime-local" value="' + esc(form.t) + '" min="2000-01-01T00:00"> ' + mut('leer = jetzt') + '</div>'
             + '<div><button class="btn save" data-save="1"' + (ready && !pending ? '' : ' disabled') + '>Prüfung speichern</button> <button class="btn" data-cancel="1">Abbrechen</button></div></div></td></tr>';
     }
 
@@ -272,7 +272,7 @@
             form = null;
             render();
         } else if (s.save) {
-            if (form.t && !(new Date(form.t) <= new Date())) { $('when').focus(); return; }
+            if (form.t && !(new Date(form.t) <= new Date() && form.t >= '2000')) { $('when').focus(); return; }
             send(form.nr, 'Check', JSON.stringify(form));
         } else if (s.sel !== undefined) {
             const nr = s.sel;

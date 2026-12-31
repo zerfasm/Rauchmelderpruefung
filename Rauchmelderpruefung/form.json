@@ -156,6 +156,12 @@
             "type": "Button",
             "caption": "Prüfprotokoll als Excel-Datei auf dem Symcon-Server speichern",
             "onClick": "echo RMP_ExportExcel($id);"
+        },
+        {
+            "type": "Button",
+            "caption": "Alle Prüfungen löschen",
+            "confirm": "Wirklich alle Prüfungen dieser Instanz endgültig löschen? Das lässt sich nicht rückgängig machen.",
+            "onClick": "echo RMP_ClearLog($id);"
         }
     ],
     "status": [

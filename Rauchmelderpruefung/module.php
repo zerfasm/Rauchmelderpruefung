@@ -14,6 +14,8 @@ require_once __DIR__ . '/../libs/Xlsx.php';
  */
 class Rauchmelderpruefung extends IPSModule
 {
+    private const MAX_ENTRIES = 2000;    // Schutz vor Überfüllen durch massenhafte Eingaben
+    private const MIN_TIME = 946681200;  // 01.01.2000, ältere Prüfungen sind Tippfehler
     private const RESULTS = ['ok', 'defect'];
     private const ROLES = ['Eigentümer', 'Mieter'];
     private const POINTS = ['Öffnungen & 50 cm frei', 'Keine Schäden / entstaubt', 'Prüftaste / Signal OK'];
@@ -41,6 +43,8 @@ class Rauchmelderpruefung extends IPSModule
 
         // Prüfungen: [{id, nr, t, floor, room, c, r, by}], bleiben in der Symcon-Sicherung enthalten
         $this->RegisterAttributeString('Log', '[]');
+        // Zuletzt vergebene Nummer, damit gelöschte Einträge ihre Nummer nicht weitergeben
+        $this->RegisterAttributeInteger('LastID', 0);
         // Offene Meldungen in der Meldezentrale: Schlüssel => Instanz-ID
         $this->RegisterAttributeString('Sent', '{}');
 
@@ -48,6 +52,27 @@ class Rauchmelderpruefung extends IPSModule
 
         // 2 = Kachel auch in der vergrößerten Ansicht, gibt es ab Symcon 9.1 (wie Meldezentrale)
         $this->SetVisualizationType(version_compare(IPS_GetKernelVersion(), '9.1', '>=') ? 2 : 1);
+    }
+
+    /** Instanz gelöscht: ihre offenen Meldungen in der Meldezentrale beenden. Destroy() läuft auch beim Neuladen des Moduls. */
+    public function Destroy()
+    {
+        if (IPS_GetKernelRunlevel() === KR_READY && !IPS_InstanceExists($this->InstanceID) && function_exists('MZS_ClearState')) {
+            $prefix = 'USER:RAUCHMELDER:' . $this->InstanceID . ':';
+            foreach (IPS_GetInstanceListByModuleID(self::LOG_MODULE) as $target) {
+                try {
+                    $open = array_merge(json_decode((string) @MZS_GetActive($target), true) ?: [], json_decode((string) @MZS_GetDismissed($target), true) ?: []);
+                    foreach ($open as $m) {
+                        if (strpos((string) ($m['key'] ?? ''), $prefix) === 0) {
+                            @MZS_ClearState($target, substr($m['key'], 5), '');
+                        }
+                    }
+                } catch (Throwable $e) {
+                    // Meldezentrale nicht bereit: Löschen der Instanz darf daran nicht scheitern
+                }
+            }
+        }
+        parent::Destroy();
     }
 
     public function ApplyChanges()
@@ -90,8 +115,11 @@ class Rauchmelderpruefung extends IPSModule
                 $this->CheckFromTile(json_decode((string) $Value, true));
                 break;
             case 'Export':
+                if (!is_string($Value) || !preg_match('/^[a-z0-9-]{1,40}$/D', $Value)) {
+                    throw new Exception('Ungültiger Export');
+                }
                 // geht an alle offenen Kacheln, gespeichert wird nur dort, wo der Knopf gedrückt wurde
-                $this->UpdateVisualizationValue(json_encode(['export' => ['key' => (string) $Value, 'name' => $this->ExportName(), 'data' => base64_encode($this->BuildExcel())]]));
+                $this->UpdateVisualizationValue(json_encode(['export' => ['key' => $Value, 'name' => $this->ExportName(), 'data' => base64_encode($this->BuildExcel())]]));
                 break;
             case 'DeleteCheck':
                 $this->DeleteCheck((int) $Value);
@@ -114,8 +142,8 @@ class Rauchmelderpruefung extends IPSModule
     /** Prüfung mit einem früheren Zeitpunkt (Unix-Zeitstempel) nachtragen. */
     public function AddCheck(string $Number, int $Timestamp): bool
     {
-        if ($Timestamp <= 0 || $Timestamp > $this->Now()) {
-            throw new Exception('Der Zeitpunkt der Prüfung darf nicht in der Zukunft liegen');
+        if ($Timestamp < self::MIN_TIME || $Timestamp > $this->Now()) {
+            throw new Exception('Der Zeitpunkt der Prüfung muss zwischen 2000 und jetzt liegen');
         }
         return $this->Store($Number, $Timestamp, false, []);
     }
@@ -132,6 +160,22 @@ class Rauchmelderpruefung extends IPSModule
         return $deleted;
     }
 
+    /** Alle Prüfungen dieser Instanz endgültig löschen. Exportierte Dateien und Sicherungen bleiben bestehen. */
+    public function ClearLog(): string
+    {
+        $count = 0;
+        $this->ChangeLog(function (array &$log) use (&$count) {
+            $count = count($log);
+            foreach ($log as $e) {
+                $this->WriteAttributeInteger('LastID', max($this->ReadAttributeInteger('LastID'), $e['id']));
+            }
+            $log = [];
+            return true;
+        });
+        $this->Update();
+        return $count . ' Prüfungen gelöscht. Exportierte Excel-Dateien und Symcon-Sicherungen bleiben bestehen.';
+    }
+
     /** Alle Prüfungen als JSON, neueste zuerst: id, nr, t (Unix-Zeit), floor, room
      *  und bei Prüfungen aus der Kachel c (drei Häkchen), r (ok, defect), by (Rolle). */
     public function GetLog(): string
@@ -144,9 +188,10 @@ class Rauchmelderpruefung extends IPSModule
     {
         $dir = rtrim(IPS_GetKernelDir(), '/\\') . DIRECTORY_SEPARATOR . 'Rauchmelderpruefung';
         $path = $dir . DIRECTORY_SEPARATOR . $this->ExportName();
-        if ((!is_dir($dir) && !@mkdir($dir, 0775, true)) || @file_put_contents($path, $this->BuildExcel()) === false) {
+        if ((!is_dir($dir) && !@mkdir($dir, 0750, true)) || @file_put_contents($path, $this->BuildExcel()) === false) {
             return 'Datei konnte nicht geschrieben werden: ' . $path;
         }
+        @chmod($path, 0640); // nicht für alle Benutzer des Servers lesbar
         return 'Gespeichert: ' . $path;
     }
 
@@ -192,8 +237,8 @@ class Rauchmelderpruefung extends IPSModule
         $this->SetValue('Reminder', $reminder);
 
         $this->UpdateVisualizationValue(json_encode($data, JSON_UNESCAPED_UNICODE));
-        $this->SyncMessages($messages);
         $this->ScheduleDaily();
+        $this->SyncMessages($messages);
 
         return $reminder;
     }
@@ -212,7 +257,7 @@ class Rauchmelderpruefung extends IPSModule
     private function CheckFromTile($data): void
     {
         $checks = $data['c'] ?? null;
-        if (!is_array($data) || !is_array($checks) || count($checks) !== 3
+        if (!is_array($data) || !is_array($checks) || count($checks) !== 3 || !is_string($data['nr'] ?? null) || !is_string($data['t'] ?? '')
             || !in_array($data['r'] ?? '', self::RESULTS, true) || !in_array($data['by'] ?? '', self::ROLES, true)) {
             throw new Exception('Unvollständige Prüfung');
         }
@@ -223,13 +268,13 @@ class Rauchmelderpruefung extends IPSModule
         $timestamp = $this->Now();
         $now = ($data['t'] ?? '') === '';
         if (!$now) {
-            $time = DateTime::createFromFormat('!Y-m-d\\TH:i', substr((string) $data['t'], 0, 16));
-            if ($time === false || $time->getTimestamp() <= 0 || $time->getTimestamp() > $timestamp) {
+            $time = DateTime::createFromFormat('!Y-m-d\\TH:i', substr($data['t'], 0, 16));
+            if ($time === false || $time->getTimestamp() < self::MIN_TIME || $time->getTimestamp() > $timestamp) {
                 throw new Exception('Ungültiger Zeitpunkt');
             }
             $timestamp = $time->getTimestamp();
         }
-        $this->Store((string) ($data['nr'] ?? ''), $timestamp, $now, ['c' => $checks, 'r' => $data['r'], 'by' => $data['by']]);
+        $this->Store($data['nr'], $timestamp, $now, ['c' => $checks, 'r' => $data['r'], 'by' => $data['by']]);
     }
 
     private function Store(string $number, int $timestamp, bool $now, array $details): bool
@@ -243,11 +288,14 @@ class Rauchmelderpruefung extends IPSModule
             }
         }
         if ($detector === null) {
-            throw new Exception('Rauchmelder nicht gefunden: ' . $number);
+            throw new Exception('Rauchmelder nicht gefunden');
         }
 
         $stored = $this->ChangeLog(function (array &$log) use ($detector, $timestamp, $now, $details) {
-            $id = 0;
+            if (count($log) >= self::MAX_ENTRIES) {
+                throw new Exception('Das Protokoll ist voll, bitte alte Einträge löschen');
+            }
+            $id = $this->ReadAttributeInteger('LastID');
             foreach ($log as $e) {
                 $id = max($id, $e['id']);
                 if ($e['nr'] !== $detector['nr']) {
@@ -259,6 +307,7 @@ class Rauchmelderpruefung extends IPSModule
                     return false;
                 }
             }
+            $this->WriteAttributeInteger('LastID', $id + 1);
             $log[] = ['id' => $id + 1, 'nr' => $detector['nr'], 't' => $timestamp, 'floor' => $detector['floor'], 'room' => $detector['room']] + $details;
             usort($log, fn ($a, $b) => [$b['t'], $b['id']] <=> [$a['t'], $a['id']]);
             return true;
@@ -509,32 +558,50 @@ class Rauchmelderpruefung extends IPSModule
         if ($id === 0) {
             $id = IPS_GetInstanceListByModuleID(self::LOG_MODULE)[0] ?? 0;
         }
-        return $id > 0 && IPS_InstanceExists($id) ? $id : 0;
+        return $id > 0 && IPS_InstanceExists($id) && IPS_GetInstance($id)['ModuleInfo']['ModuleID'] === self::LOG_MODULE ? $id : 0;
     }
 
     /** Fällige Punkte als offene Meldung setzen, erledigte beenden. */
     private function SyncMessages(array $messages): void
     {
-        $target = $this->MessageInstance();
-        $sent = json_decode($this->ReadAttributeString('Sent'), true) ?: [];
+        // Gleichzeitige Aufrufe nacheinander, sonst ginge der Merkzettel „Sent“ durcheinander
+        $lock = 'RMP_Sync_' . $this->InstanceID;
+        if (!IPS_SemaphoreEnter($lock, 5000)) {
+            return;
+        }
+        try {
+            $target = $this->MessageInstance();
+            $sent = json_decode($this->ReadAttributeString('Sent'), true) ?: [];
+            foreach ($sent as $key => $instance) {
+                if ($instance === $target && isset($messages[$key])) {
+                    continue;
+                }
+                if (function_exists('MZS_ClearState') && IPS_InstanceExists($instance)) {
+                    $this->Try(fn () => @MZS_ClearState($instance, $key, isset($messages[$key]) ? '' : 'Rauchmelder-Erinnerung erledigt: ' . explode(':', $key, 4)[3]));
+                }
+                unset($sent[$key]);
+            }
+            if ($target > 0) {
+                $severity = $this->ReadPropertyString('MessageSeverity');
+                foreach ($messages as $key => $text) {
+                    // SetState meldet nur beim ersten Mal, danach bleibt die Meldung offen
+                    $this->Try(fn () => @MZS_SetState($target, $key, $severity, 'MAINTENANCE', 'Rauchmelder', $text));
+                    $sent[$key] = $target;
+                }
+            }
+            $this->WriteAttributeString('Sent', json_encode($sent, JSON_UNESCAPED_UNICODE | JSON_FORCE_OBJECT));
+        } finally {
+            IPS_SemaphoreLeave($lock);
+        }
+    }
 
-        foreach ($sent as $key => $instance) {
-            if ($instance === $target && isset($messages[$key])) {
-                continue;
-            }
-            if (function_exists('MZS_ClearState') && IPS_InstanceExists($instance)) {
-                @MZS_ClearState($instance, $key, isset($messages[$key]) ? '' : 'Rauchmelder-Erinnerung erledigt: ' . explode(':', $key, 4)[3]);
-            }
-            unset($sent[$key]);
+    /** Ein Fehler in der Meldezentrale darf das Eintragen einer Prüfung nicht stören. */
+    private function Try(callable $call): void
+    {
+        try {
+            $call();
+        } catch (Throwable $e) {
+            $this->SendDebug('Meldezentrale', $e->getMessage(), 0);
         }
-        if ($target > 0) {
-            $severity = $this->ReadPropertyString('MessageSeverity');
-            foreach ($messages as $key => $text) {
-                // SetState meldet nur beim ersten Mal, danach bleibt die Meldung offen
-                @MZS_SetState($target, $key, $severity, 'MAINTENANCE', 'Rauchmelder', $text);
-                $sent[$key] = $target;
-            }
-        }
-        $this->WriteAttributeString('Sent', json_encode($sent, JSON_UNESCAPED_UNICODE | JSON_FORCE_OBJECT));
     }
 }

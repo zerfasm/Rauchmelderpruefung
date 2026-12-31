@@ -32,7 +32,7 @@ Aufbau, Schrift und Farben wie im Batteriemonitor der Meldezentrale. Ein Klick a
 ## Excel-Export
 
 - **In der Kachel:** Reiter „Protokoll“, Knopf **Excel-Export**. Der Browser lädt die Datei herunter. In der Symcon-App kann der Download je nach Gerät nicht möglich sein, dann im Browser exportieren.
-- **In der Instanz:** Der Knopf unten im Formular speichert die Datei auf dem Symcon-Server im Ordner `Rauchmelderpruefung` des Symcon-Verzeichnisses.
+- **In der Instanz:** Der Knopf unten im Formular speichert die Datei auf dem Symcon-Server im Ordner `Rauchmelderpruefung` des Symcon-Verzeichnisses. Unter Linux ist sie nur für den Benutzer lesbar, unter dem Symcon läuft (und dessen Gruppe).
 - Die Datei hat zwei Blätter: „Jahresübersicht“ (Prüfungen nebeneinander) und „Prüfungen“ (eine Zeile pro Prüfung mit allen Häkchen, zum Filtern).
 
 ## Update
@@ -52,6 +52,13 @@ Den Ordner durch die neue Version ersetzen und Symcon neu starten. Melder und Pr
 - Die Prüfungen hängen an der Nummer. Wird eine Nummer geändert, beginnt der Melder ohne Prüfung neu, die alten Einträge bleiben im Protokoll.
 - Die Prüfungen sind in den Symcon-Einstellungen gespeichert, also auch in deren Sicherung. Wird die Instanz gelöscht, ist das Protokoll weg.
 
+## Sicherheit und Datenschutz
+
+- **Gespeichert wird** je Prüfung: Nummer, Raum, Geschoss, Datum und Uhrzeit, drei Häkchen, Ergebnis und die Rolle (Eigentümer oder Mieter), keine Namen. Alles bleibt auf dem Symcon-Server, das Modul baut keine Verbindung ins Internet auf und legt keine WebHooks an.
+- **Zugriff:** Wer die Visualisierung öffnen darf, darf auch Prüfungen eintragen, löschen und exportieren. Deshalb dort ein Passwort setzen, besonders bei Zugriff von außen.
+- **Weitergabe:** Erinnerungen mit Nummer, Raum und Geschoss gehen an die Meldezentrale, wenn das eingeschaltet ist. Sind dort Push oder E-Mail eingeschaltet, verlassen diese Texte den Server.
+- **Löschen:** Es gibt keine automatische Löschfrist. Einzelne Einträge in der Kachel löschen, alle mit „Alle Prüfungen löschen“ in der Instanz. Wird die Instanz gelöscht, sind auch die Prüfungen weg. Exportierte Excel-Dateien und Symcon-Sicherungen bleiben bestehen und müssen selbst gelöscht werden.
+
 ## Funktionen für Skripte
 
 | Funktion | Zweck |
@@ -59,6 +66,7 @@ Den Ordner durch die neue Version ersetzen und Symcon neu starten. Melder und Pr
 | `RMP_Check($id, 'RM-01')` | Prüfung jetzt eintragen (ohne Häkchen, zählt als OK) |
 | `RMP_AddCheck($id, 'RM-01', $zeitstempel)` | Prüfung nachtragen |
 | `RMP_DeleteCheck($id, $eintragID)` | Eintrag löschen |
+| `RMP_ClearLog($id)` | Alle Prüfungen löschen |
 | `RMP_GetLog($id)` | Protokoll als JSON |
 | `RMP_ExportExcel($id)` | Excel-Datei auf dem Server speichern |
 | `RMP_Update($id)` | Fälligkeiten neu berechnen |
