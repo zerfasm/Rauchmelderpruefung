@@ -122,10 +122,15 @@
     const replaceOf = nr => data.detectors.find(d => d.nr === nr) || {};
     const mut = t => '<span class="mut">' + t + '</span>';
 
+    const cmp = (x, y) => String(x).localeCompare(String(y), 'de', { numeric: true });
+    // Reihenfolge der Melder: Geschoss, dann Raum, dann Nummer
+    const byPlace = (a, b) => cmp(a.floor, b.floor) || cmp(a.room, b.room) || cmp(a.nr, b.nr);
+
     function sorted(rows) {
+        if (view() !== 2) rows = [...rows].sort(byPlace);
         if (!sort[view()]) return rows;
         const f = COLS[view()][sort[view()][0]][1], dir = sort[view()][1];
-        return [...rows].sort((a, b) => { const x = f(a), y = f(b); return dir * (typeof x === 'string' ? x.localeCompare(y, 'de', { numeric: true }) : x === y ? 0 : x < y ? -1 : 1); });
+        return [...rows].sort((a, b) => { const x = f(a), y = f(b); return dir * (typeof x === 'string' ? cmp(x, y) : x === y ? 0 : x < y ? -1 : 1); });
     }
 
     function head(more = '') {

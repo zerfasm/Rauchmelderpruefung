@@ -37,6 +37,10 @@
                             {
                                 "caption": "Kellergeschoss",
                                 "value": "Kellergeschoss"
+                            },
+                            {
+                                "caption": "Obergeschoss",
+                                "value": "Obergeschoss"
                             }
                         ]
                     }

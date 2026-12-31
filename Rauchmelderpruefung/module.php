@@ -454,6 +454,7 @@ class Rauchmelderpruefung extends IPSModule
             $d['replaceText'] = $d['replaceBy'] ? $this->FormatDate($d['replaceBy']) : '';
         }
         unset($d);
+        usort($detectors, [$this, 'CompareDetectors']);
 
         return [
             'detectors' => $detectors,
@@ -462,6 +463,19 @@ class Rauchmelderpruefung extends IPSModule
             'layout'    => $this->ReadPropertyString('ProtocolLayout'),
             'year'      => (int) date('Y', $now)
         ];
+    }
+
+    /** Reihenfolge der Melder: Geschoss, dann Raum, dann Nummer. Umlaute zählen wie ihre Grundbuchstaben, 2 kommt vor 10. */
+    private function CompareDetectors(array $a, array $b): int
+    {
+        $plain = fn (string $s) => strtr($s, ['ä' => 'a', 'ö' => 'o', 'ü' => 'u', 'Ä' => 'A', 'Ö' => 'O', 'Ü' => 'U', 'ß' => 'ss']);
+        foreach (['floor', 'room', 'nr'] as $field) {
+            $order = strnatcasecmp($plain($a[$field]), $plain($b[$field]));
+            if ($order !== 0) {
+                return $order;
+            }
+        }
+        return 0;
     }
 
     /** Aktuelle Zeit; eigene Methode, damit Tests ein Datum vorgeben können. */
@@ -534,6 +548,7 @@ class Rauchmelderpruefung extends IPSModule
         foreach ($data['log'] as $e) {
             $detectors[$e['nr']] ??= ['nr' => $e['nr'], 'room' => $e['room'], 'floor' => $e['floor'], 'replaceBy' => 0];
         }
+        uasort($detectors, [$this, 'CompareDetectors']);
         $replace = fn (string $nr) => [$detectors[$nr]['replaceBy'] ?: null, RauchmelderXlsx::DATE];
 
         $first = $data['year'];

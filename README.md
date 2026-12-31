@@ -13,12 +13,12 @@ Voraussetzung: IP-Symcon 7.1 oder neuer (Kachel-Visualisierung).
    - Windows: `C:\ProgramData\Symcon\modules\Rauchmelderpruefung`
 2. In der Konsole unter **Kern Instanzen → Modules** auf „Neu laden“ klicken oder Symcon neu starten.
 3. Instanz hinzufügen: **Rauchmelderprüfung** (Hersteller „Zerfasm“).
-4. In der Liste jeden Melder einmal eintragen: Nummer, Geschoss, Raum und Austauschdatum (TT.MM.JJJJ). Dann **Änderungen übernehmen**.
+4. In der Liste jeden Melder einmal eintragen: Nummer, Geschoss (Erdgeschoss, Kellergeschoss oder Obergeschoss), Raum und Austauschdatum (TT.MM.JJJJ). Dann **Änderungen übernehmen**.
 5. Die Instanz in der Kachel-Visualisierung als Kachel hinzufügen.
 
 ## Bedienung der Kachel
 
-Aufbau, Schrift und Farben wie im Batteriemonitor der Meldezentrale. Ein Klick auf eine Spaltenüberschrift sortiert die Liste.
+Aufbau, Schrift und Farben wie im Batteriemonitor der Meldezentrale. Die Melder stehen nach Geschoss und dann nach Raum aufsteigend, auch im Protokoll „nebeneinander“ und in der Excel-Jahresübersicht. Ein Klick auf eine Spaltenüberschrift sortiert anders.
 
 - **Prüfen** öffnet das Formular unter dem Melder: drei Häkchen (Öffnungen & 50 cm frei, Keine Schäden / entstaubt, Prüftaste / Signal OK), Ergebnis OK oder Mangel, prüfende Person Eigentümer oder Mieter. OK geht nur, wenn alle drei Punkte abgehakt sind. Die Person merkt sich die Kachel pro Gerät.
 - **Prüfung speichern** trägt Datum und Uhrzeit automatisch ein. Für eine nachgetragene Prüfung vorher unter „Früherer Zeitpunkt“ das Datum wählen. **Rückgängig** (30 Sekunden sichtbar) nimmt den Eintrag zurück.
