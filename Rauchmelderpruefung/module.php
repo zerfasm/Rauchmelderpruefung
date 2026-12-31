@@ -12,7 +12,6 @@ declare(strict_types=1);
  */
 class Rauchmelderpruefung extends IPSModule
 {
-    private const CHECK_MONTHS = 12;     // Prüfung einmal im Jahr
     private const SOON_DAYS = 30;        // „Bald fällig“ in der Kachel
     private const DOUBLE_TAP = 60;       // Sekunden, in denen ein zweiter Druck ignoriert wird
     private const DAILY_HOUR = 9;        // tägliche Kontrolle, nicht nachts, damit kein Push weckt
@@ -27,6 +26,8 @@ class Rauchmelderpruefung extends IPSModule
         parent::Create();
 
         $this->RegisterPropertyString('Detectors', '[]');
+        $this->RegisterPropertyInteger('CheckMonths', 12);    // Abstand der Prüfungen
+        $this->RegisterPropertyInteger('CheckLeadDays', 0);   // so viele Tage vorher erinnern
         $this->RegisterPropertyInteger('ReplaceLeadMonths', 3);
         $this->RegisterPropertyString('ProtocolLayout', 'columns'); // columns = Prüfungen nebeneinander, rows = untereinander
         $this->RegisterPropertyBoolean('SendMessages', true);
@@ -148,9 +149,10 @@ class Rauchmelderpruefung extends IPSModule
             $name = $this->DisplayName($d);
             if ($d['level'] === 0) {
                 $checks++;
-                $text = $d['last'] === 0
-                    ? 'Rauchmelder ' . $name . ' prüfen: noch keine Prüfung eingetragen'
-                    : 'Rauchmelder ' . $name . ' prüfen: jährliche Prüfung fällig seit ' . $this->FormatDate($d['due']);
+            }
+            if ($d['remind']) {
+                $text = 'Rauchmelder ' . $name . ' prüfen: '
+                    . ($d['last'] === 0 ? 'noch keine Prüfung eingetragen' : 'nächste Prüfung fällig am ' . $this->FormatDate($d['due']));
                 $messages[$this->MessageKey('PRUEFUNG', $d['nr'])] = $text;
                 $lines[] = $text;
             }
@@ -283,6 +285,8 @@ class Rauchmelderpruefung extends IPSModule
         $now = $this->Now();
         $today = $this->Day($now);
         $soon = strtotime('+' . self::SOON_DAYS . ' days', $today);
+        $interval = max(1, min(24, $this->ReadPropertyInteger('CheckMonths')));
+        $checkLead = max(0, min(90, $this->ReadPropertyInteger('CheckLeadDays')));
         $lead = max(1, min(24, $this->ReadPropertyInteger('ReplaceLeadMonths')));
         $log = $this->ReadLog();
 
@@ -295,11 +299,13 @@ class Rauchmelderpruefung extends IPSModule
                     $last = max($last, $e['t']);
                 }
             }
-            $due = $last === 0 ? 0 : $this->AddMonths($this->Day($last), self::CHECK_MONTHS);
+            $due = $last === 0 ? 0 : $this->AddMonths($this->Day($last), $interval);
+            $remind = $due === 0 || $today >= strtotime('-' . $checkLead . ' days', $due);
             $detectors[] = $d + [
                 'last'       => $last,
                 'due'        => $due,
-                'level'      => $due <= $today ? 0 : ($due <= $soon ? 1 : 2), // 0 fällig, 1 bald, 2 in Ordnung
+                'level'      => $due <= $today ? 0 : ($remind || $due <= $soon ? 1 : 2), // 0 fällig, 1 bald, 2 in Ordnung
+                'remind'     => $remind,
                 'dueToday'   => $due === $today,
                 'replaceDue' => $d['replaceBy'] > 0 && $today >= $this->AddMonths($d['replaceBy'], -$lead),
                 'expired'    => $d['replaceBy'] > 0 && $d['replaceBy'] < $today
@@ -320,6 +326,7 @@ class Rauchmelderpruefung extends IPSModule
         return [
             'detectors' => $detectors,
             'log'       => $log,
+            'yearly'    => $interval === 12,
             'layout'    => $this->ReadPropertyString('ProtocolLayout'),
             'year'      => (int) date('Y', $now)
         ];

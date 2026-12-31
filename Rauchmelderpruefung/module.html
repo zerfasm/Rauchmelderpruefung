@@ -170,9 +170,9 @@
             .map(x => '<div style="--c:' + x[2] + '"><b>' + x[0] + '</b><span>' + x[1] + '</span></div>').join('');
         $('sum').hidden = tab === 2 && !document.body.classList.contains('compact');
 
-        const due = data.detectors.filter(d => d.level === 0), rep = data.detectors.filter(d => d.replaceDue);
+        const due = data.detectors.filter(d => d.remind), rep = data.detectors.filter(d => d.replaceDue);
         $('warn').hidden = tab === 2 || (!due.length && !rep.length);
-        $('warn').innerHTML = (due.length ? '<div><b>Jährliche Prüfung fällig:</b> ' + due.map(d => esc((d.nr + ' ' + d.room).trim())).join(', ') + '</div>' : '')
+        $('warn').innerHTML = (due.length ? '<div><b>' + (data.yearly ? 'Jährliche Prüfung' : 'Prüfung') + ' fällig:</b> ' + due.map(d => esc((d.nr + ' ' + d.room).trim()) + (d.level ? ' (am ' + d.dueText + ')' : '')).join(', ') + '</div>' : '')
             + rep.map(d => '<div><b>Rauchmelder austauschen:</b> ' + esc([(d.nr + ' ' + d.room).trim(), d.floor].filter(Boolean).join(', ')) + '. ' + (d.expired ? 'Abgelaufen am ' : 'Läuft ab am ') + d.replaceText + '</div>').join('');
 
         $('toast').hidden = !last;

@@ -2,7 +2,7 @@
 
 Autor: Zerfasm
 
-Protokolliert die Prüfung jedes Rauchmelders mit Datum und Uhrzeit per Knopfdruck. Erinnert ein Jahr nach der letzten Prüfung an die nächste und rechtzeitig vor dem Austauschdatum an den Tausch.
+Protokolliert die Prüfung jedes Rauchmelders mit Datum und Uhrzeit per Knopfdruck. Erinnert jährlich (einstellbar) an die nächste Prüfung und rechtzeitig vor dem Austauschdatum an den Tausch.
 
 Voraussetzung: IP-Symcon 7.1 oder neuer (Kachel-Visualisierung).
 
@@ -34,7 +34,7 @@ Den Ordner durch die neue Version ersetzen und Symcon neu starten. Melder und Pr
 
 ## Erinnerungen
 
-- **Prüfung:** ein Jahr nach der letzten Prüfung. Melder ohne eingetragene Prüfung sind sofort fällig. 30 Tage vorher steht der Melder unter „Bald fällig“.
+- **Prüfung:** Abstand (Vorgabe 12 Monate) und Vorlauf (Vorgabe 0 Tage) sind in der Instanz einstellbar. Melder ohne eingetragene Prüfung sind sofort fällig. Spätestens 30 Tage vorher steht der Melder unter „bald fällig“.
 - **Austausch:** so viele Monate vor dem Austauschdatum, wie in der Instanz eingestellt (Vorgabe 3). Nach dem Tausch das neue Datum eintragen, dann ist die Erinnerung erledigt.
 - Kontrolliert wird täglich um 9 Uhr und bei jeder Eingabe.
 - **Meldezentrale:** Ist das Meldeprotokoll IP-Symcon installiert, erscheint jede Erinnerung dort als offene Meldung mit dem Thema „Wartung“ und wird automatisch beendet. Schweregrad ist „Warnung“ (einstellbar). Für einen Push muss dieser Schweregrad im Meldeprotokoll unter „Push-Benachrichtigungen“ angehakt sein.

@@ -64,6 +64,22 @@
         },
         {
             "type": "NumberSpinner",
+            "name": "CheckMonths",
+            "caption": "An die Prüfung erinnern alle (12 = jährlich)",
+            "suffix": " Monate",
+            "minimum": 1,
+            "maximum": 24
+        },
+        {
+            "type": "NumberSpinner",
+            "name": "CheckLeadDays",
+            "caption": "Prüferinnerung schon vorher anzeigen (0 = am Fälligkeitstag)",
+            "suffix": " Tage",
+            "minimum": 0,
+            "maximum": 90
+        },
+        {
+            "type": "NumberSpinner",
             "name": "ReplaceLeadMonths",
             "caption": "An den Austausch erinnern, vorher",
             "suffix": " Monate",
