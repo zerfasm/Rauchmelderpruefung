@@ -22,7 +22,9 @@ Aufbau, Schrift und Farben wie im Batteriemonitor der Meldezentrale. Ein Klick a
 
 - **Geprüft** trägt Datum und Uhrzeit sofort ein. **Rückgängig** (30 Sekunden sichtbar) nimmt den Eintrag zurück.
 - **Prüfungen** zeigt die früheren Prüfungen des Melders. Dort lässt sich eine Prüfung nachtragen oder ein falscher Eintrag löschen.
-- **Protokoll** zeigt alle Prüfungen, neueste zuerst. Falsche Einträge lassen sich auch dort löschen.
+- **Protokoll** zeigt alle Prüfungen mit „Austauschbar bis“. Unter „Prüfungen im Protokoll anzeigen“ in der Instanz wählst du die Ansicht:
+  - **nebeneinander** (Vorgabe): eine Zeile pro Melder, eine Spalte pro Jahr ab der ersten Prüfung, mindestens 10 Jahre. Fehlt die fällige Prüfung im laufenden Jahr, steht dort „offen“. Falsche Einträge löschst du in der Melderliste unter „Prüfungen“.
+  - **untereinander**: eine Zeile pro Prüfung, neueste zuerst, mit Knopf zum Löschen.
 - Eine kleine Kachel zeigt nur die Zahlen, ein Tipp darauf öffnet die Liste.
 - Ab Symcon 9.1 zeigt auch die vergrößerte Ansicht die Kachel.
 

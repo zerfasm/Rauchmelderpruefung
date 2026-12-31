@@ -28,6 +28,7 @@ class Rauchmelderpruefung extends IPSModule
 
         $this->RegisterPropertyString('Detectors', '[]');
         $this->RegisterPropertyInteger('ReplaceLeadMonths', 3);
+        $this->RegisterPropertyString('ProtocolLayout', 'columns'); // columns = Prüfungen nebeneinander, rows = untereinander
         $this->RegisterPropertyBoolean('SendMessages', true);
         $this->RegisterPropertyInteger('MessageInstanceID', 0);
         $this->RegisterPropertyString('MessageSeverity', 'WARNING');
@@ -316,7 +317,12 @@ class Rauchmelderpruefung extends IPSModule
         }
         unset($d);
 
-        return ['detectors' => $detectors, 'log' => $log];
+        return [
+            'detectors' => $detectors,
+            'log'       => $log,
+            'layout'    => $this->ReadPropertyString('ProtocolLayout'),
+            'year'      => (int) date('Y', $now)
+        ];
     }
 
     /** Aktuelle Zeit; eigene Methode, damit Tests ein Datum vorgeben können. */

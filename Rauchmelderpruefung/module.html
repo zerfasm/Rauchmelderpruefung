@@ -36,6 +36,11 @@
     .entry { display: flex; gap: 12px; align-items: center; margin-bottom: 4px; }
     .back { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
     .back input { padding: 3px 8px; border-radius: 6px; border: 1px solid rgba(128,128,128,.5); max-width: 100%; }
+    /* Protokoll nebeneinander: Nummer bleibt beim seitlichen Scrollen stehen */
+    .grid .num { position: sticky; left: 0; z-index: 1; min-width: 130px; opacity: 1; background: var(--card-color, Canvas); }
+    .grid .yr { white-space: nowrap; padding-left: 10px; min-width: 96px; }
+    .grid .now { background: rgba(128,128,128,.1); }
+    .grid .yr small { display: block; font-size: .85em; opacity: .7; }
     [hidden] { display: none !important; }
     /* Schmale Kachel (Handy): Nebenspalten wandern unter die Nummer */
     @media (max-width: 760px) {
@@ -87,19 +92,22 @@
     // Spalten: [Überschrift, Sortierwert, Klasse]
     const COLS = {
         1: [['Status', d => d.level], ['Nummer', d => d.nr], ['Raum', d => d.room, 'w'], ['Geschoss', d => d.floor, 'w'], ['Letzte Prüfung', d => d.last, 'w'], ['Nächste Prüfung', d => d.due, 'w'], ['Austausch bis', d => d.replaceBy || Infinity, 'w'], ['']],
-        2: [['Datum', e => e.t], ['Nummer', e => e.nr], ['Raum', e => e.room, 'w'], ['Geschoss', e => e.floor, 'w'], ['']]
+        2: [['Datum', e => e.t], ['Austauschbar bis', e => replaceOf(e.nr).replaceBy || Infinity, 'w'], ['Nummer', e => e.nr], ['Raum', e => e.room, 'w'], ['Geschoss', e => e.floor, 'w'], ['']],
+        3: [['Nummer', d => d.nr, 'num'], ['Raum', d => d.room, 'w'], ['Geschoss', d => d.floor, 'w'], ['Austauschbar bis', d => d.replaceBy || Infinity, 'w']]
     };
-    const sort = { 1: null, 2: null }; // [Spalte, 1 | -1]
+    const sort = { 1: null, 2: null, 3: null }; // [Spalte, 1 | -1]
+    const view = () => tab === 1 ? 1 : data.layout === 'rows' ? 2 : 3;
+    const replaceOf = nr => data.detectors.find(d => d.nr === nr) || {};
     const mut = t => '<span class="mut">' + t + '</span>';
 
     function sorted(rows) {
-        if (!sort[tab]) return rows;
-        const f = COLS[tab][sort[tab][0]][1], dir = sort[tab][1];
+        if (!sort[view()]) return rows;
+        const f = COLS[view()][sort[view()][0]][1], dir = sort[view()][1];
         return [...rows].sort((a, b) => { const x = f(a), y = f(b); return dir * (typeof x === 'string' ? x.localeCompare(y, 'de', { numeric: true }) : x === y ? 0 : x < y ? -1 : 1); });
     }
 
-    function head() {
-        return '<tr>' + COLS[tab].map((c, i) => '<th class="' + (c[2] || '') + '">' + (c[1] ? '<button data-sort="' + i + '">' + c[0] + (sort[tab] && sort[tab][0] === i ? (sort[tab][1] > 0 ? ' ▲' : ' ▼') : '') + '</button>' : '') + '</th>').join('') + '</tr>';
+    function head(more = '') {
+        return '<tr>' + COLS[view()].map((c, i) => '<th class="' + (c[2] || '') + '">' + (c[1] ? '<button data-sort="' + i + '">' + c[0] + (sort[view()] && sort[view()][0] === i ? (sort[view()][1] > 0 ? ' ▲' : ' ▼') : '') + '</button>' : '') + '</th>').join('') + more + '</tr>';
     }
 
     const delButton = id => '<button class="btn" data-del="' + id + '">' + (ask === id ? 'Sicher?' : 'Löschen') + '</button>';
@@ -111,10 +119,38 @@
             + '<div class="back"><label for="when">Prüfung nachtragen</label><input id="when" type="datetime-local" value="' + esc(draft) + '"><button class="btn" data-add="1">Eintragen</button></div></td></tr>';
     }
 
+    function replaceText(d) {
+        return d.badReplace ? '<span class="red">Datum ungültig</span>' : !d.replaceText ? mut('–') : d.replaceDue ? '<span class="red">' + d.replaceText + '</span>' : d.replaceText;
+    }
+
+    /** Eine Zeile pro Prüfung */
+    function logRows() {
+        return head() + sorted(data.log).map(e => {
+            const rep = replaceText(replaceOf(e.nr));
+            return '<tr><td class="nw">' + esc(e.text) + '</td><td class="w nw">' + rep + '</td><td class="num">' + esc(e.nr) + '<span class="sub">' + esc([e.room, e.floor].filter(Boolean).join(' · ')) + '</span><span class="sub">Austauschbar bis: ' + rep + '</span></td><td class="w">' + esc(e.room) + '</td><td class="w">' + esc(e.floor) + '</td><td class="act">' + delButton(e.id) + '</td></tr>';
+        }).join('');
+    }
+
+    /** Eine Zeile pro Melder, eine Spalte pro Jahr: ab der ersten Prüfung mindestens 10 Jahre */
+    function logGrid() {
+        const yearOf = e => Number(e.text.slice(6, 10));
+        const first = Math.min(data.year, ...data.log.map(yearOf)), last = Math.max(first + 9, data.year);
+        const years = Array.from({ length: last - first + 1 }, (_, i) => first + i);
+        // entfernte Melder mit alten Prüfungen bleiben im Protokoll
+        const rows = [...data.detectors];
+        data.log.forEach(e => { if (!rows.some(d => d.nr === e.nr)) rows.push({ nr: e.nr, room: e.room, floor: e.floor, level: 2 }); });
+        const cell = (d, y) => data.log.filter(e => e.nr === d.nr && yearOf(e) === y).map(e => { const [day, time] = e.text.split(', '); return '<div>' + day + '<small>' + time + '</small></div>'; }).join('')
+            || (y === data.year && d.level === 0 ? '<span class="red">offen</span>' : y <= data.year ? mut('–') : '');
+        const cls = y => 'yr' + (y === data.year ? ' now' : '');
+        return head(years.map(y => '<th class="' + cls(y) + '">' + y + '</th>').join(''))
+            + sorted(rows).map(d => { const rep = replaceText(d); return '<tr><td class="num">' + esc(d.nr) + '<span class="sub">' + esc([d.room, d.floor].filter(Boolean).join(' · ')) + '</span><span class="sub">Austauschbar bis: ' + rep + '</span></td><td class="w">' + esc(d.room) + '</td><td class="w">' + esc(d.floor) + '</td><td class="w nw">' + rep + '</td>'
+                + years.map(y => '<td class="' + cls(y) + '">' + cell(d, y) + '</td>').join('') + '</tr>'; }).join('');
+    }
+
     function row(d) {
         const last = d.last ? esc(d.lastText) : mut('noch nie');
         const next = !d.last ? '<span class="red">jetzt</span>' : d.level === 0 ? '<span class="red">' + (d.dueToday ? 'heute' : 'seit ' + d.dueText) + '</span>' : d.dueText;
-        const rep = d.badReplace ? '<span class="red">Datum ungültig</span>' : !d.replaceText ? mut('–') : d.replaceDue ? '<span class="red">' + d.replaceText + '</span>' : d.replaceText;
+        const rep = replaceText(d);
         return '<tr><td class="nw" style="--c:' + COLORS[d.level] + '"><span class="dot"></span>' + '<span class="w">' + LABELS[d.level] + '</span></td>'
             + '<td class="num">' + esc(d.nr) + '<span class="sub">' + esc([d.room, d.floor].filter(Boolean).join(' · ')) + '</span><span class="sub">Letzte Prüfung: ' + last + '</span><span class="sub">Nächste Prüfung: ' + next + '</span><span class="sub">Austausch bis: ' + rep + '</span></td>'
             + '<td class="w">' + esc(d.room) + '</td><td class="w">' + esc(d.floor) + '</td><td class="w nw">' + last + '</td><td class="w nw">' + next + '</td><td class="w nw">' + rep + '</td>'
@@ -144,10 +180,10 @@
 
         $('t1').className = 'tab' + (tab === 1 ? ' on' : '');
         $('t2').className = 'tab' + (tab === 2 ? ' on' : '');
-        const rows = tab === 1
-            ? sorted(data.detectors).map(row).join('')
-            : sorted(data.log).map(e => '<tr><td class="nw">' + esc(e.text) + '</td><td class="num">' + esc(e.nr) + '<span class="sub">' + esc([e.room, e.floor].filter(Boolean).join(' · ')) + '</span></td><td class="w">' + esc(e.room) + '</td><td class="w">' + esc(e.floor) + '</td><td class="act">' + delButton(e.id) + '</td></tr>').join('');
-        $('table').innerHTML = '<table>' + head() + (rows || '<tr><td colspan="8" class="mut">' + (tab === 1 ? 'Noch keine Rauchmelder angelegt. Bitte in der Instanz eintragen.' : 'Noch keine Prüfungen eingetragen') + '</td></tr>') + '</table>';
+        const empty = tab === 1 ? !data.detectors.length : !data.log.length && !(view() === 3 && data.detectors.length);
+        $('table').innerHTML = '<table class="' + (view() === 3 ? 'grid' : '') + '">' + (empty
+            ? '<tr><td class="mut">' + (tab === 1 ? 'Noch keine Rauchmelder angelegt. Bitte in der Instanz eintragen.' : 'Noch keine Prüfungen eingetragen') + '</td></tr>'
+            : tab === 1 ? head() + sorted(data.detectors).map(row).join('') : view() === 2 ? logRows() : logGrid()) + '</table>';
     }
 
     function send(nr, ident, value) {
@@ -169,8 +205,8 @@
             sel = sel === nr ? null : nr; ask = null; draft = '';
             render();
         } else if (s.sort !== undefined) {
-            const i = Number(s.sort), old = sort[tab];
-            sort[tab] = [i, old && old[0] === i ? -old[1] : 1];
+            const i = Number(s.sort), old = sort[view()];
+            sort[view()] = [i, old && old[0] === i ? -old[1] : 1];
             render();
         } else if (s.del !== undefined) {
             const id = Number(s.del);

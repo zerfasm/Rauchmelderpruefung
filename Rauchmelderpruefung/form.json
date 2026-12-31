@@ -71,6 +71,21 @@
             "maximum": 24
         },
         {
+            "type": "Select",
+            "name": "ProtocolLayout",
+            "caption": "Prüfungen im Protokoll anzeigen",
+            "options": [
+                {
+                    "caption": "nebeneinander (eine Spalte pro Jahr)",
+                    "value": "columns"
+                },
+                {
+                    "caption": "untereinander (eine Zeile pro Prüfung)",
+                    "value": "rows"
+                }
+            ]
+        },
+        {
             "type": "ExpansionPanel",
             "caption": "Meldezentrale",
             "expanded": true,
