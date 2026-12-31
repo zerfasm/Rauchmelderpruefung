@@ -3,52 +3,63 @@
 <head>
 <meta charset="utf-8" />
 <style>
-    /* Farben wie in der Meldezentrale */
-    :root { --red: #e53935; --yel: #f2b705; --grn: #34a853; --acc: var(--accent-color, #00c2a8); --ink: var(--content-color, #888); }
-    * { box-sizing: border-box; min-width: 0; }
-    html, body { height: 100%; margin: 0; overflow: hidden; font-family: inherit; }
-    body { display: flex; flex-direction: column; color: var(--content-color); }
-    button, input { font: inherit; color: inherit; min-height: 40px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--ink) 25%, transparent); background: transparent; }
-    button { cursor: pointer; padding: 4px 12px; }
+    /* Aufbau und Farben wie im Batteriemonitor. body bekommt Schrift, Farbe und Abstände (Titel der Kachel) von Symcon */
+    :root { --red: #e53935; --yel: #f2b705; --grn: #34a853; --all: #00a896; --line: rgba(128,128,128,.25); }
+    * { box-sizing: border-box; }
+    html { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+    body { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+    button, input { font: inherit; color: inherit; background: none; }
+    button { cursor: pointer; border: 0; }
     button:disabled { opacity: .5; cursor: default; }
-    :focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
-    .go { background: var(--acc); color: var(--on-accent-color, #fff); border-color: transparent; font-weight: 600; }
-    #sum { display: flex; gap: 6px; padding-bottom: 6px; }
-    #sum div { flex: 1; text-align: center; border-radius: 8px; padding: 6px 4px; font-size: .85em; background: color-mix(in srgb, var(--c) 14%, transparent); }
-    #sum b { display: block; font-size: 1.6em; line-height: 1.2; color: var(--c); }
-    .box { border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; background: color-mix(in srgb, var(--c) 14%, transparent); overflow-wrap: anywhere; }
-    .box div + div { margin-top: 4px; }
-    #warn { --c: var(--red); max-height: 35%; overflow-y: auto; flex: none; }
-    #toast { --c: var(--grn); display: flex; gap: 10px; align-items: center; justify-content: space-between; }
-    #toast button { flex: none; }
-    #tabs { display: flex; gap: 4px; margin-bottom: 4px; }
-    .tab { border-color: transparent; opacity: .75; }
-    .tab.on { opacity: 1; font-weight: 600; background: color-mix(in srgb, var(--acc) 20%, transparent); }
-    #list { flex: 1; overflow-y: auto; }
-    .row { display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 8px 4px 8px 0; border-bottom: 1px solid color-mix(in srgb, var(--ink) 15%, transparent); }
-    .stripe { align-self: stretch; border-radius: 2px; background: var(--c); }
-    .open { border: 0; padding: 0; text-align: left; overflow-wrap: anywhere; }
-    .row small { display: block; font-size: .8em; }
-    .st { font-weight: 600; }
-    .det { grid-column: 2 / -1; }
-    .entry { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: .9em; }
-    .back { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; padding-top: 6px; }
-    .back label { flex: 1 1 190px; font-size: .85em; }
-    .back input { width: 100%; padding: 4px 8px; }
-    #empty { padding: 20px; text-align: center; opacity: .7; }
+    :focus-visible { outline: 2px solid var(--accent-color, #00cdab); outline-offset: 1px; }
+    #tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; }
+    .tab { padding: 4px 10px; border-radius: 6px; opacity: .7; }
+    .tab.on { opacity: 1; background: color-mix(in srgb, var(--accent-color, #00cdab) 20%, transparent); font-weight: 700; }
+    #toast { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 8px; padding: 6px 10px; border-radius: 8px; background: #34a85322; }
+    #view { flex: 1 1 0; min-height: 0; overflow: auto; }
+    #sum { display: flex; gap: 8px; margin-bottom: 8px; }
+    #sum div { flex: 1; min-width: 0; padding: 6px; border-radius: 8px; text-align: center; background: color-mix(in srgb, var(--c) 13.3%, transparent); }
+    #sum b { display: block; font-size: 1.4em; color: var(--c); }
+    #warn { margin-bottom: 8px; padding: 6px 10px; border-radius: 8px; background: #e5393522; font-size: .9em; overflow-wrap: anywhere; }
+    table { width: 100%; border-collapse: collapse; font-size: .9em; }
+    th { text-align: left; opacity: .7; padding: 1px 6px; white-space: nowrap; }
+    th button { padding: 0; font-weight: inherit; }
+    td { padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+    .nw { white-space: nowrap; }
+    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; background: var(--c); }
+    .btn { display: inline-block; padding: 3px 10px; border-radius: 6px; border: 1px solid rgba(128,128,128,.5); font-size: .9em; white-space: nowrap; }
+    .act { text-align: right; white-space: nowrap; }
+    .mut { opacity: .55; }
+    .red { color: var(--red); font-weight: 700; }
+    .sub { display: none; font-size: .85em; opacity: .7; }
+    .det td { background: rgba(128,128,128,.08); padding: 8px 10px; }
+    .entry { display: flex; gap: 12px; align-items: center; margin-bottom: 4px; }
+    .back { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+    .back input { padding: 3px 8px; border-radius: 6px; border: 1px solid rgba(128,128,128,.5); max-width: 100%; }
     [hidden] { display: none !important; }
+    /* Schmale Kachel (Handy): Nebenspalten wandern unter die Nummer */
+    @media (max-width: 760px) {
+        .w { display: none; }
+        .dot { margin: 0 0 0 12px; }
+        .sub { display: block; }
+        .num { overflow-wrap: anywhere; }
+        #sum span { font-size: .8em; }
+        .btn { padding: 7px 10px; }
+        .act .btn { display: block; width: 100%; margin: 3px 0; text-align: center; }
+    }
     /* Kleine Kachel: nur die Zahlen */
-    body.compact > :not(#sum) { display: none !important; }
-    body.compact #sum { flex: 1; align-items: center; }
+    body.compact > :not(#view), body.compact #warn, body.compact #table { display: none !important; }
+    body.compact #view { overflow: hidden; }
+    body.compact #sum { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; height: 100%; margin: 0; }
+    body.compact #sum div { padding: 2px 4px; display: flex; flex-direction: column; justify-content: center; overflow: hidden; }
+    body.compact #sum b { font-size: 1.15em; line-height: 1.1; }
+    body.compact #sum span { font-size: .62em; white-space: nowrap; }
 </style>
 </head>
 <body>
-<div id="sum"></div>
-<div id="warn" class="box" role="status" hidden></div>
-<div id="toast" class="box" role="status" hidden></div>
-<div id="tabs"><button class="tab" id="t1">Melder</button><button class="tab" id="t2">Protokoll</button></div>
-<div id="list"></div>
-<div id="empty" hidden></div>
+<div id="tabs"><button class="tab" id="t1">Melderliste</button><button class="tab" id="t2">Protokoll</button></div>
+<div id="toast" role="status" hidden></div>
+<div id="view"><div id="sum"></div><div id="warn" role="status" hidden></div><div id="table"></div></div>
 <script>
     const $ = id => document.getElementById(id);
     const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -62,53 +73,81 @@
         data = typeof msg === 'string' ? JSON.parse(msg) : msg;
         if (pending) {
             const e = data.log.find(x => x.nr === pending.nr && !pending.ids.includes(x.id));
-            if (e) { last = e; draft = ''; }
+            if (e) {
+                last = e; draft = '';
+                setTimeout(() => { if (last && last.id === e.id) { last = null; $('toast').hidden = true; } }, 30000); // danach über „Löschen“
+            }
             pending = null;
         }
         if (last && !data.log.some(e => e.id === last.id && e.nr === last.nr)) last = null;
         render();
     }
 
-    function status(d) {
-        if (!d.last) return 'Noch nie geprüft';
-        if (d.level === 0) return d.dueToday ? 'Prüfung heute fällig' : 'Überfällig seit ' + d.dueText;
-        return d.level === 1 ? 'Fällig am ' + d.dueText : 'Nächste Prüfung bis ' + d.dueText;
+    const LABELS = ['fällig', 'bald fällig', 'geprüft'];
+    // Spalten: [Überschrift, Sortierwert, Klasse]
+    const COLS = {
+        1: [['Status', d => d.level], ['Nummer', d => d.nr], ['Raum', d => d.room, 'w'], ['Geschoss', d => d.floor, 'w'], ['Letzte Prüfung', d => d.last, 'w'], ['Nächste Prüfung', d => d.due, 'w'], ['Austausch bis', d => d.replaceBy || Infinity, 'w'], ['']],
+        2: [['Datum', e => e.t], ['Nummer', e => e.nr], ['Raum', e => e.room, 'w'], ['Geschoss', e => e.floor, 'w'], ['']]
+    };
+    const sort = { 1: null, 2: null }; // [Spalte, 1 | -1]
+    const mut = t => '<span class="mut">' + t + '</span>';
+
+    function sorted(rows) {
+        if (!sort[tab]) return rows;
+        const f = COLS[tab][sort[tab][0]][1], dir = sort[tab][1];
+        return [...rows].sort((a, b) => { const x = f(a), y = f(b); return dir * (typeof x === 'string' ? x.localeCompare(y, 'de', { numeric: true }) : x === y ? 0 : x < y ? -1 : 1); });
     }
+
+    function head() {
+        return '<tr>' + COLS[tab].map((c, i) => '<th class="' + (c[2] || '') + '">' + (c[1] ? '<button data-sort="' + i + '">' + c[0] + (sort[tab] && sort[tab][0] === i ? (sort[tab][1] > 0 ? ' ▲' : ' ▼') : '') + '</button>' : '') + '</th>').join('') + '</tr>';
+    }
+
+    const delButton = id => '<button class="btn" data-del="' + id + '">' + (ask === id ? 'Sicher?' : 'Löschen') + '</button>';
 
     function detail(d) {
         const log = data.log.filter(e => e.nr === d.nr);
-        const rep = d.badReplace ? 'Austauschdatum ungültig, bitte in der Instanz korrigieren' : d.replaceText ? 'Austausch bis ' + d.replaceText : 'Kein Austauschdatum eingetragen';
-        return '<div class="det"><small>' + rep + '</small>'
-            + (log.length ? log.map(e => '<div class="entry"><span>' + esc(e.text) + '</span><button data-del="' + e.id + '">' + (ask === e.id ? 'Wirklich löschen?' : 'Löschen') + '</button></div>').join('') : '<div class="entry">Noch keine Prüfung eingetragen.</div>')
-            + '<div class="back"><label>Prüfung nachtragen<input id="when" type="datetime-local" value="' + esc(draft) + '"></label><button data-add="1">Eintragen</button></div></div>';
+        return '<tr class="det"><td colspan="8">'
+            + (log.length ? log.map(e => '<div class="entry"><span>' + esc(e.text) + '</span>' + delButton(e.id) + '</div>').join('') : mut('Noch keine Prüfung eingetragen'))
+            + '<div class="back"><label for="when">Prüfung nachtragen</label><input id="when" type="datetime-local" value="' + esc(draft) + '"><button class="btn" data-add="1">Eintragen</button></div></td></tr>';
     }
 
+    function row(d) {
+        const last = d.last ? esc(d.lastText) : mut('noch nie');
+        const next = !d.last ? '<span class="red">jetzt</span>' : d.level === 0 ? '<span class="red">' + (d.dueToday ? 'heute' : 'seit ' + d.dueText) + '</span>' : d.dueText;
+        const rep = d.badReplace ? '<span class="red">Datum ungültig</span>' : !d.replaceText ? mut('–') : d.replaceDue ? '<span class="red">' + d.replaceText + '</span>' : d.replaceText;
+        return '<tr><td class="nw" style="--c:' + COLORS[d.level] + '"><span class="dot"></span>' + '<span class="w">' + LABELS[d.level] + '</span></td>'
+            + '<td class="num">' + esc(d.nr) + '<span class="sub">' + esc([d.room, d.floor].filter(Boolean).join(' · ')) + '</span><span class="sub">Letzte Prüfung: ' + last + '</span><span class="sub">Nächste Prüfung: ' + next + '</span><span class="sub">Austausch bis: ' + rep + '</span></td>'
+            + '<td class="w">' + esc(d.room) + '</td><td class="w">' + esc(d.floor) + '</td><td class="w nw">' + last + '</td><td class="w nw">' + next + '</td><td class="w nw">' + rep + '</td>'
+            + '<td class="act"><button class="btn" data-check="' + esc(d.nr) + '"' + (pending ? ' disabled' : '') + '>Geprüft</button> <button class="btn" data-sel="' + esc(d.nr) + '" aria-expanded="' + (sel === d.nr) + '">Prüfungen</button></td></tr>'
+            + (sel === d.nr ? detail(d) : '');
+    }
+
+    // Kleine Kachel nur mit Zahlen; Tippen darauf öffnet die Liste
+    let opened = false;
+    const small = () => !opened && document.body.getBoundingClientRect().height < 170;
+
     function render() {
-        document.body.classList.toggle('compact', window.innerHeight < 230);
+        document.body.classList.toggle('compact', small());
         const n = [0, 0, 0];
         data.detectors.forEach(d => n[d.level]++);
-        $('sum').innerHTML = ['Fällig', 'Bald fällig', 'Geprüft'].map((t, i) => '<div style="--c:' + COLORS[i] + '"><b>' + n[i] + '</b>' + t + '</div>').join('');
+        $('sum').innerHTML = LABELS.map((t, i) => [n[i], t, COLORS[i]]).concat([[data.detectors.length, 'Melder gesamt', 'var(--all)']])
+            .map(x => '<div style="--c:' + x[2] + '"><b>' + x[0] + '</b><span>' + x[1] + '</span></div>').join('');
+        $('sum').hidden = tab === 2 && !document.body.classList.contains('compact');
 
         const due = data.detectors.filter(d => d.level === 0), rep = data.detectors.filter(d => d.replaceDue);
-        $('warn').hidden = !due.length && !rep.length;
+        $('warn').hidden = tab === 2 || (!due.length && !rep.length);
         $('warn').innerHTML = (due.length ? '<div><b>Jährliche Prüfung fällig:</b> ' + due.map(d => esc((d.nr + ' ' + d.room).trim())).join(', ') + '</div>' : '')
             + rep.map(d => '<div><b>Rauchmelder austauschen:</b> ' + esc([(d.nr + ' ' + d.room).trim(), d.floor].filter(Boolean).join(', ')) + '. ' + (d.expired ? 'Abgelaufen am ' : 'Läuft ab am ') + d.replaceText + '</div>').join('');
 
         $('toast').hidden = !last;
-        if (last) $('toast').innerHTML = '<span>' + esc(last.nr) + ' eingetragen: ' + esc(last.text) + '</span><button id="undo">Rückgängig</button>';
+        if (last) $('toast').innerHTML = '<span>' + esc(last.nr) + ' eingetragen: ' + esc(last.text) + '</span><button class="btn" id="undo">Rückgängig</button>';
 
         $('t1').className = 'tab' + (tab === 1 ? ' on' : '');
         $('t2').className = 'tab' + (tab === 2 ? ' on' : '');
-        $('list').innerHTML = tab === 1
-            ? data.detectors.map((d, i) => '<div class="row" style="--c:' + COLORS[d.level] + '"><div class="stripe"></div>'
-                + '<button class="open" data-sel="' + i + '" aria-expanded="' + (sel === d.nr) + '"><b>' + esc(d.nr) + '</b> ' + esc(d.room)
-                + '<small>' + esc(d.floor) + '</small>' + (d.last ? '<small>Zuletzt ' + esc(d.lastText) + '</small>' : '') + '<small class="st">' + status(d) + '</small></button>'
-                + '<button class="go" data-check="' + i + '"' + (pending ? ' disabled' : '') + ' aria-label="' + esc(d.nr) + ' geprüft">Geprüft</button>'
-                + (sel === d.nr ? detail(d) : '') + '</div>').join('')
-            : data.log.map(e => '<div class="row" style="--c:var(--grn)"><div class="stripe"></div><span><b>' + esc(e.nr) + '</b> ' + esc(e.room) + '<small>' + esc(e.floor) + '</small></span><span>' + esc(e.text) + '</span></div>').join('');
-        const none = tab === 1 ? !data.detectors.length : !data.log.length;
-        $('empty').hidden = !none;
-        $('empty').textContent = tab === 1 ? 'Noch keine Rauchmelder angelegt. Bitte in der Instanz eintragen.' : 'Noch keine Prüfungen eingetragen.';
+        const rows = tab === 1
+            ? sorted(data.detectors).map(row).join('')
+            : sorted(data.log).map(e => '<tr><td class="nw">' + esc(e.text) + '</td><td class="num">' + esc(e.nr) + '<span class="sub">' + esc([e.room, e.floor].filter(Boolean).join(' · ')) + '</span></td><td class="w">' + esc(e.room) + '</td><td class="w">' + esc(e.floor) + '</td><td class="act">' + delButton(e.id) + '</td></tr>').join('');
+        $('table').innerHTML = '<table>' + head() + (rows || '<tr><td colspan="8" class="mut">' + (tab === 1 ? 'Noch keine Rauchmelder angelegt. Bitte in der Instanz eintragen.' : 'Noch keine Prüfungen eingetragen') + '</td></tr>') + '</table>';
     }
 
     function send(nr, ident, value) {
@@ -118,17 +157,20 @@
         setTimeout(() => { if (pending === mine) { pending = null; render(); } }, 5000); // Server antwortet nicht: Knöpfe wieder freigeben
     }
 
-    $('list').addEventListener('input', e => { if (e.target.id === 'when') draft = e.target.value; });
-    $('list').addEventListener('click', e => {
+    $('table').addEventListener('input', e => { if (e.target.id === 'when') draft = e.target.value; });
+    $('table').addEventListener('click', e => {
         const b = e.target.closest('button');
         if (!b) return;
         const s = b.dataset;
         if (s.check !== undefined) {
-            const nr = data.detectors[s.check].nr;
-            send(nr, 'Check', nr);
+            send(s.check, 'Check', s.check);
         } else if (s.sel !== undefined) {
-            const nr = data.detectors[s.sel].nr;
+            const nr = s.sel;
             sel = sel === nr ? null : nr; ask = null; draft = '';
+            render();
+        } else if (s.sort !== undefined) {
+            const i = Number(s.sort), old = sort[tab];
+            sort[tab] = [i, old && old[0] === i ? -old[1] : 1];
             render();
         } else if (s.del !== undefined) {
             const id = Number(s.del);
@@ -139,8 +181,9 @@
         }
     });
     $('toast').addEventListener('click', e => { if (e.target.id === 'undo' && last) { requestAction('DeleteCheck', last.id); } });
-    $('t1').onclick = () => { tab = 1; render(); };
-    $('t2').onclick = () => { tab = 2; render(); };
+    $('t1').onclick = () => { tab = 1; ask = null; render(); };
+    $('t2').onclick = () => { tab = 2; ask = null; render(); };
+    $('sum').onclick = () => { if (document.body.classList.contains('compact')) { opened = true; render(); } };
     window.addEventListener('resize', () => { if (document.activeElement.id !== 'when') render(); });
 </script>
 </body>

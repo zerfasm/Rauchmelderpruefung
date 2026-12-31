@@ -18,10 +18,17 @@ Voraussetzung: IP-Symcon 7.1 oder neuer (Kachel-Visualisierung).
 
 ## Bedienung der Kachel
 
-- **Geprüft** trägt Datum und Uhrzeit sofort ein. **Rückgängig** nimmt den Eintrag zurück.
-- Ein Tipp auf den Melder zeigt seine früheren Prüfungen. Dort lässt sich eine Prüfung nachtragen oder ein falscher Eintrag löschen.
-- **Protokoll** zeigt alle Prüfungen, neueste zuerst.
-- Eine kleine Kachel zeigt nur die Zahlen.
+Aufbau, Schrift und Farben wie im Batteriemonitor der Meldezentrale. Ein Klick auf eine Spaltenüberschrift sortiert die Liste.
+
+- **Geprüft** trägt Datum und Uhrzeit sofort ein. **Rückgängig** (30 Sekunden sichtbar) nimmt den Eintrag zurück.
+- **Prüfungen** zeigt die früheren Prüfungen des Melders. Dort lässt sich eine Prüfung nachtragen oder ein falscher Eintrag löschen.
+- **Protokoll** zeigt alle Prüfungen, neueste zuerst. Falsche Einträge lassen sich auch dort löschen.
+- Eine kleine Kachel zeigt nur die Zahlen, ein Tipp darauf öffnet die Liste.
+- Ab Symcon 9.1 zeigt auch die vergrößerte Ansicht die Kachel.
+
+## Update
+
+Den Ordner durch die neue Version ersetzen und Symcon neu starten. Melder und Protokoll bleiben erhalten.
 
 ## Erinnerungen
 

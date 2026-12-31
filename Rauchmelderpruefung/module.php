@@ -39,7 +39,8 @@ class Rauchmelderpruefung extends IPSModule
 
         $this->RegisterTimer('Daily', 0, 'RMP_Update($_IPS[\'TARGET\']);');
 
-        $this->SetVisualizationType(1);
+        // 2 = Kachel auch in der vergrößerten Ansicht, gibt es ab Symcon 9.1 (wie Meldezentrale)
+        $this->SetVisualizationType(version_compare(IPS_GetKernelVersion(), '9.1', '>=') ? 2 : 1);
     }
 
     public function ApplyChanges()
