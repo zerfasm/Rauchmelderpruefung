@@ -28,12 +28,13 @@
     .nw { white-space: nowrap; }
     .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; background: var(--c); }
     .btn { display: inline-block; padding: 3px 10px; border-radius: 6px; border: 1px solid rgba(128,128,128,.5); font-size: .9em; white-space: nowrap; }
-    .act { text-align: right; white-space: nowrap; }
+    .act { text-align: right; white-space: nowrap; position: sticky; right: 0; background: var(--card-color, Canvas); } /* Knöpfe bleiben auch bei schmaler Kachel sichtbar */
     .mut { opacity: .55; }
     .red { color: var(--red); font-weight: 700; }
     .sub { display: none; font-size: .85em; opacity: .7; }
+    .entry + .form { margin: 4px 0 12px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
     .det td { background: rgba(128,128,128,.08); padding: 8px 10px; }
-    .entry { display: flex; gap: 12px; align-items: center; margin-bottom: 4px; }
+    .entry { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 4px; }
     /* Protokoll nebeneinander: Nummer bleibt beim seitlichen Scrollen stehen */
     .grid .num { position: sticky; left: 0; z-index: 1; min-width: 130px; opacity: 1; background: var(--card-color, Canvas); }
     .grid .yr { white-space: nowrap; padding-left: 10px; min-width: 96px; }
@@ -55,7 +56,7 @@
     [hidden] { display: none !important; }
     .form .cap { display: inline-block; min-width: 170px; font-weight: 700; }
     /* Schmale Kachel (Handy): Nebenspalten wandern unter die Nummer */
-    @media (max-width: 760px) {
+    @media (max-width: 900px) {
         .w { display: none; }
         .dot { margin: 0 0 0 12px; }
         .sub { display: block; }
@@ -84,8 +85,9 @@
     const COLORS = ['var(--red)', 'var(--yel)', 'var(--grn)'];
     let data = { detectors: [], log: [] };
     let tab = 1, sel = null, ask = null, last = null;
-    let pending = null; // {nr, ids}: auf die Bestätigung des Servers warten
-    let form = null; // offenes Prüfformular: {nr, c, r, by, t}
+    let pending = null; // {nr, ids, form}: auf die Bestätigung des Servers warten
+    let edited = false; // letzte Meldung betrifft eine Änderung
+    let form = null; // offenes Prüfformular: {id, nr, c, r, by, t}, id nur beim Bearbeiten
     const roleKey = 'rauchmelder-rolle';
 
     function handleMessage(msg) {
@@ -93,12 +95,14 @@
         if (d.export) { saveFile(d.export); return; }
         data = d;
         if (pending) {
-            const e = data.log.find(x => x.nr === pending.nr && !pending.ids.includes(x.id));
-            if (e) {
-                last = e; form = null;
-                setTimeout(() => { if (last && last.id === e.id) { last = null; $('toast').hidden = true; } }, 30000); // danach über „Löschen“
+            const f = pending.form;
+            const e = data.log.find(x => x.nr === pending.nr && (f.id
+                ? x.id === f.id && x.r === f.r && x.by === f.by && String(x.c) === String(f.c) && inputTime(x) === f.t
+                : !pending.ids.includes(x.id)));
+            if (e) { // sonst Nachricht einer anderen Kachel: weiter warten
+                last = e; edited = !!f.id; form = null; pending = null;
+                setTimeout(() => { if (last === e || (last && last.id === e.id)) { last = null; $('toast').hidden = true; } }, 30000); // danach über „Löschen“
             }
-            pending = null;
         }
         if (last && !data.log.some(e => e.id === last.id && e.nr === last.nr)) last = null;
         render();
@@ -130,6 +134,10 @@
 
     const delButton = id => '<button class="btn" data-del="' + id + '">' + (ask === id ? 'Sicher?' : 'Löschen') + '</button>';
 
+    const editButton = id => '<button class="btn" data-edit="' + id + '" aria-expanded="' + (!!form && form.id === id) + '">Bearbeiten</button> ';
+    // "31.12.2026, 08:40 Uhr" als Wert für das Eingabefeld
+    const inputTime = e => e.text.replace(/^(\d+)\.(\d+)\.(\d+), (\d+:\d+).*$/, '$3-$2-$1T$4');
+
     const box = v => '<span title="' + (v ? 'ja' : 'nein') + '">' + (v ? '☑' : '☐') + '</span>';
     const result = e => !e.r ? mut('–') : e.r === 'ok' ? '<span class="grn">OK</span>' : '<span class="red">Mangel</span>';
     const boxes = e => e.c ? '<span title="' + esc(POINTS.map((p, i) => p + ': ' + (e.c[i] ? 'ja' : 'nein')).join('\n')) + '">' + e.c.map(v => v ? '☑' : '☐').join('') + '</span> ' : '';
@@ -137,19 +145,21 @@
     function detail(d) {
         const log = data.log.filter(e => e.nr === d.nr);
         return '<tr class="det"><td colspan="8">'
-            + (log.length ? log.map(e => '<div class="entry"><span>' + esc(e.text) + '</span><span>' + boxes(e) + result(e) + '</span>' + (e.by ? '<span>' + esc(e.by) + '</span>' : '') + delButton(e.id) + '</div>').join('') : mut('Noch keine Prüfung eingetragen')) + '</td></tr>';
+            + (log.length ? log.map(e => '<div class="entry"><span>' + esc(e.text) + '</span><span>' + boxes(e) + result(e) + '</span>' + (e.by ? '<span>' + esc(e.by) + '</span>' : '') + editButton(e.id) + delButton(e.id) + '</div>' + (form && form.id === e.id ? formHtml() : '')).join('') : mut('Noch keine Prüfung eingetragen')) + '</td></tr>';
     }
 
-    /** Prüfformular unter der Zeile. OK geht erst, wenn alle drei Punkte abgehakt sind. */
-    function formRow() {
+    const formRow = () => '<tr class="det"><td colspan="11">' + formHtml() + '</td></tr>';
+
+    /** Prüfformular. OK geht erst, wenn alle drei Punkte abgehakt sind. */
+    function formHtml() {
         const all = form.c.every(Boolean), ready = form.r && form.by;
         const radio = (name, value, text, off) => '<label><input type="radio" id="' + name + '-' + value + '" name="' + name + '" value="' + value + '"' + (form[name] === value ? ' checked' : '') + (off ? ' disabled' : '') + '>' + text + '</label>';
-        return '<tr class="det"><td colspan="8"><div class="form">'
+        return '<div class="form">'
             + POINTS.map((p, i) => '<label><input type="checkbox" id="c-' + i + '" data-c="' + i + '"' + (form.c[i] ? ' checked' : '') + '>' + esc(p) + '</label>').join('')
             + '<div><span class="cap">Ergebnis</span>' + radio('r', 'ok', 'OK', !all) + radio('r', 'defect', 'Mangel') + '</div>'
             + '<div><span class="cap">Prüfende Person</span>' + ROLES.map(x => radio('by', x, x)).join('') + '</div>'
-            + '<div><label for="when"><span class="cap">Früherer Zeitpunkt</span></label><input id="when" type="datetime-local" value="' + esc(form.t) + '" min="2000-01-01T00:00"> ' + mut('leer = jetzt') + '</div>'
-            + '<div><button class="btn save" data-save="1"' + (ready && !pending ? '' : ' disabled') + '>Prüfung speichern</button> <button class="btn" data-cancel="1">Abbrechen</button></div></div></td></tr>';
+            + '<div><label for="when"><span class="cap">' + (form.id ? 'Zeitpunkt' : 'Früherer Zeitpunkt') + '</span></label><input id="when" type="datetime-local" value="' + esc(form.t) + '" min="2000-01-01T00:00"> ' + (form.id ? '' : mut('leer = jetzt')) + '</div>'
+            + '<div><button class="btn save" data-save="1"' + (ready && !pending ? '' : ' disabled') + '>' + (form.id ? 'Änderung speichern' : 'Prüfung speichern') + '</button> <button class="btn" data-cancel="1">Abbrechen</button></div></div>';
     }
 
     function replaceText(d) {
@@ -160,7 +170,7 @@
     function logRows() {
         return head() + sorted(data.log).map(e => {
             const rep = replaceText(replaceOf(e.nr));
-            return '<tr><td class="nw">' + esc(e.text) + '</td><td class="w nw">' + rep + '</td><td class="num">' + esc(e.nr) + '<span class="sub">' + esc([e.room, e.floor].filter(Boolean).join(' · ')) + '</span><span class="sub">Austauschbar bis: ' + rep + '</span></td><td class="w">' + esc(e.room) + '</td><td class="w">' + esc(e.floor) + '</td>' + POINTS.map((p, i) => '<td class="w ctr">' + (e.c ? box(e.c[i]) : mut('–')) + '</td>').join('') + '<td class="nw">' + result(e) + '<span class="sub">' + boxes(e) + esc(e.by || '') + '</span></td><td class="w">' + (e.by ? esc(e.by) : mut('–')) + '</td><td class="act">' + delButton(e.id) + '</td></tr>';
+            return '<tr><td class="nw">' + esc(e.text) + '</td><td class="w nw">' + rep + '</td><td class="num">' + esc(e.nr) + '<span class="sub">' + esc([e.room, e.floor].filter(Boolean).join(' · ')) + '</span><span class="sub">Austauschbar bis: ' + rep + '</span></td><td class="w">' + esc(e.room) + '</td><td class="w">' + esc(e.floor) + '</td>' + POINTS.map((p, i) => '<td class="w ctr">' + (e.c ? box(e.c[i]) : mut('–')) + '</td>').join('') + '<td class="nw">' + result(e) + '<span class="sub">' + boxes(e) + esc(e.by || '') + '</span></td><td class="w">' + (e.by ? esc(e.by) : mut('–')) + '</td><td class="act">' + editButton(e.id) + delButton(e.id) + '</td></tr>' + (form && form.id === e.id ? formRow() : '');
         }).join('');
     }
 
@@ -187,8 +197,8 @@
         return '<tr><td class="nw" style="--c:' + COLORS[d.level] + '"><span class="dot"></span>' + '<span class="w">' + (d.defect ? 'Mangel' : d.level ? LABELS[d.level] : 'fällig') + '</span></td>'
             + '<td class="num">' + esc(d.nr) + '<span class="sub">' + esc([d.room, d.floor].filter(Boolean).join(' · ')) + '</span><span class="sub">Letzte Prüfung: ' + last + '</span><span class="sub">Nächste Prüfung: ' + next + '</span><span class="sub">Austausch bis: ' + rep + '</span></td>'
             + '<td class="w">' + esc(d.room) + '</td><td class="w">' + esc(d.floor) + '</td><td class="w nw">' + last + '</td><td class="w nw">' + next + '</td><td class="w nw">' + rep + '</td>'
-            + '<td class="act"><button class="btn" data-check="' + esc(d.nr) + '" aria-expanded="' + (!!form && form.nr === d.nr) + '">Prüfen</button> <button class="btn" data-sel="' + esc(d.nr) + '" aria-expanded="' + (sel === d.nr) + '">Prüfungen</button></td></tr>'
-            + (form && form.nr === d.nr ? formRow() : '') + (sel === d.nr ? detail(d) : '');
+            + '<td class="act"><button class="btn" data-check="' + esc(d.nr) + '" aria-expanded="' + (!!form && !form.id && form.nr === d.nr) + '">Prüfen</button> <button class="btn" data-sel="' + esc(d.nr) + '" aria-expanded="' + (sel === d.nr) + '">Prüfungen</button></td></tr>'
+            + (form && !form.id && form.nr === d.nr ? formRow() : '') + (sel === d.nr ? detail(d) : '');
     }
 
     // Kleine Kachel nur mit Zahlen; Tippen darauf öffnet die Liste
@@ -210,7 +220,7 @@
             + rep.map(d => '<div><b>Rauchmelder austauschen:</b> ' + esc([(d.nr + ' ' + d.room).trim(), d.floor].filter(Boolean).join(', ')) + '. ' + (d.expired ? 'Abgelaufen am ' : 'Läuft ab am ') + d.replaceText + '</div>').join('');
 
         $('toast').hidden = !last;
-        if (last) $('toast').innerHTML = '<span>' + esc(last.nr) + ' eingetragen: ' + esc(last.text) + (last.r ? ', ' + (last.r === 'ok' ? 'OK' : 'Mangel') : '') + '</span><button class="btn" id="undo">Rückgängig</button>';
+        if (last) $('toast').innerHTML = '<span>' + esc(last.nr) + (edited ? ' geändert: ' : ' eingetragen: ') + esc(last.text) + (last.r ? ', ' + (last.r === 'ok' ? 'OK' : 'Mangel') : '') + '</span>' + (edited ? '' : '<button class="btn" id="undo">Rückgängig</button>');
 
         $('export').hidden = tab !== 2 || !data.log.length;
         $('t1').className = 'tab' + (tab === 1 ? ' on' : '');
@@ -238,7 +248,7 @@
     }
 
     function send(nr, ident, value) {
-        const mine = pending = { nr, ids: data.log.map(e => e.id) };
+        const mine = pending = { nr, ids: data.log.map(e => e.id), form: { ...form } };
         render();
         requestAction(ident, value);
         setTimeout(() => { if (pending === mine) { pending = null; render(); } }, 5000); // Server antwortet nicht: Knöpfe wieder freigeben
@@ -265,15 +275,20 @@
         if (s.check !== undefined) {
             let by = '';
             try { by = localStorage.getItem(roleKey) || ''; } catch (x) {}
-            form = form && form.nr === s.check ? null : { nr: s.check, c: [false, false, false], r: '', by: ROLES.includes(by) ? by : '', t: '' };
+            form = form && !form.id && form.nr === s.check ? null : { nr: s.check, c: [false, false, false], r: '', by: ROLES.includes(by) ? by : '', t: '' };
             sel = null; ask = null;
+            render();
+        } else if (s.edit) {
+            const e = data.log.find(x => x.id === Number(s.edit));
+            form = !e || (form && form.id === e.id) ? null : { id: e.id, nr: e.nr, c: e.c ? [...e.c] : [false, false, false], r: e.r || '', by: e.by || '', t: inputTime(e) };
+            ask = null;
             render();
         } else if (s.cancel) {
             form = null;
             render();
         } else if (s.save) {
-            if (form.t && !(new Date(form.t) <= new Date() && form.t >= '2000')) { $('when').focus(); return; }
-            send(form.nr, 'Check', JSON.stringify(form));
+            if ((form.id && !form.t) || form.t && !(new Date(form.t) <= new Date() && form.t >= '2000')) { $('when').focus(); return; }
+            send(form.nr, form.id ? 'EditCheck' : 'Check', JSON.stringify(form));
         } else if (s.sel !== undefined) {
             const nr = s.sel;
             sel = sel === nr ? null : nr; ask = null; form = null;
@@ -294,8 +309,8 @@
         requestAction('Export', key);
         setTimeout(() => { if (exportKey === key) { exportKey = ''; $('export').disabled = false; } }, 15000);
     };
-    $('t1').onclick = () => { tab = 1; ask = null; render(); };
-    $('t2').onclick = () => { tab = 2; ask = null; render(); };
+    $('t1').onclick = () => { tab = 1; ask = null; form = null; render(); };
+    $('t2').onclick = () => { tab = 2; ask = null; form = null; render(); };
     $('sum').onclick = () => { if (document.body.classList.contains('compact')) { opened = true; render(); } };
     window.addEventListener('resize', () => { if (document.activeElement.id !== 'when') render(); });
 </script>

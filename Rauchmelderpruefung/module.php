@@ -112,7 +112,16 @@ class Rauchmelderpruefung extends IPSModule
     {
         switch ($Ident) {
             case 'Check':
-                $this->CheckFromTile(json_decode((string) $Value, true));
+                [$number, $timestamp, $details] = $this->ParseTile(json_decode((string) $Value, true));
+                $this->Store($number, $timestamp ?? $this->Now(), $timestamp === null, $details);
+                break;
+            case 'EditCheck':
+                $data = json_decode((string) $Value, true);
+                [$number, $timestamp, $details] = $this->ParseTile($data);
+                if ($timestamp === null || !is_int($data['id'] ?? null)) {
+                    throw new Exception('Unvollständige Prüfung');
+                }
+                $this->EditCheck($data['id'], $number, $timestamp, $details);
                 break;
             case 'Export':
                 if (!is_string($Value) || !preg_match('/^[a-z0-9-]{1,40}$/D', $Value)) {
@@ -253,8 +262,8 @@ class Rauchmelderpruefung extends IPSModule
     // Protokoll
     // ------------------------------------------------------------------
 
-    /** Prüfung aus der Kachel: Häkchen, Ergebnis, Rolle und wahlweise ein früherer Zeitpunkt */
-    private function CheckFromTile($data): void
+    /** Prüft die Angaben aus der Kachel. Rückgabe: [Nummer, Zeitpunkt oder null = jetzt, Häkchen/Ergebnis/Rolle] */
+    private function ParseTile($data): array
     {
         $checks = $data['c'] ?? null;
         if (!is_array($data) || !is_array($checks) || count($checks) !== 3 || !is_string($data['nr'] ?? null) || !is_string($data['t'] ?? '')
@@ -265,16 +274,39 @@ class Rauchmelderpruefung extends IPSModule
         if ($data['r'] === 'ok' && in_array(false, $checks, true)) {
             throw new Exception('OK ist nur möglich, wenn alle drei Punkte abgehakt sind');
         }
-        $timestamp = $this->Now();
-        $now = ($data['t'] ?? '') === '';
-        if (!$now) {
+        $timestamp = null;
+        if (($data['t'] ?? '') !== '') {
             $time = DateTime::createFromFormat('!Y-m-d\\TH:i', substr($data['t'], 0, 16));
-            if ($time === false || $time->getTimestamp() < self::MIN_TIME || $time->getTimestamp() > $timestamp) {
+            if ($time === false || $time->getTimestamp() < self::MIN_TIME || $time->getTimestamp() > $this->Now()) {
                 throw new Exception('Ungültiger Zeitpunkt');
             }
             $timestamp = $time->getTimestamp();
         }
-        $this->Store($data['nr'], $timestamp, $now, ['c' => $checks, 'r' => $data['r'], 'by' => $data['by']]);
+        return [$data['nr'], $timestamp, ['c' => $checks, 'r' => $data['r'], 'by' => $data['by']]];
+    }
+
+    /** Einen Eintrag berichtigen. Nummer, Raum und Geschoss bleiben, wie sie bei der Prüfung waren. */
+    private function EditCheck(int $id, string $number, int $timestamp, array $details): void
+    {
+        $found = $this->ChangeLog(function (array &$log) use ($id, $number, $timestamp, $details) {
+            foreach ($log as $i => $e) {
+                if ($e['id'] !== $id || $e['nr'] !== $number) {
+                    continue;
+                }
+                // Die Kachel kennt nur Minuten: unveränderte Zeit behält ihre Sekunden
+                if (intdiv($e['t'], 60) !== intdiv($timestamp, 60)) {
+                    $e['t'] = $timestamp;
+                }
+                $log[$i] = array_merge($e, $details);
+                usort($log, fn ($a, $b) => [$b['t'], $b['id']] <=> [$a['t'], $a['id']]);
+                return true;
+            }
+            return false;
+        });
+        $this->Update();
+        if (!$found) {
+            throw new Exception('Die Prüfung gibt es nicht mehr');
+        }
     }
 
     private function Store(string $number, int $timestamp, bool $now, array $details): bool

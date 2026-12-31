@@ -22,10 +22,10 @@ Aufbau, Schrift und Farben wie im Batteriemonitor der Meldezentrale. Ein Klick a
 
 - **Prüfen** öffnet das Formular unter dem Melder: drei Häkchen (Öffnungen & 50 cm frei, Keine Schäden / entstaubt, Prüftaste / Signal OK), Ergebnis OK oder Mangel, prüfende Person Eigentümer oder Mieter. OK geht nur, wenn alle drei Punkte abgehakt sind. Die Person merkt sich die Kachel pro Gerät.
 - **Prüfung speichern** trägt Datum und Uhrzeit automatisch ein. Für eine nachgetragene Prüfung vorher unter „Früherer Zeitpunkt“ das Datum wählen. **Rückgängig** (30 Sekunden sichtbar) nimmt den Eintrag zurück.
-- **Prüfungen** zeigt die früheren Prüfungen des Melders, dort lässt sich ein falscher Eintrag löschen.
+- **Prüfungen** zeigt die früheren Prüfungen des Melders, dort lässt sich ein falscher Eintrag mit **Bearbeiten** berichtigen (Häkchen, Ergebnis, Person, Zeitpunkt) oder löschen.
 - **Protokoll** zeigt alle Prüfungen mit „Austauschbar bis“. Unter „Prüfungen im Protokoll anzeigen“ in der Instanz wählst du die Ansicht:
-  - **nebeneinander** (Vorgabe): eine Zeile pro Melder, eine Spalte pro Jahr ab der ersten Prüfung, mindestens 10 Jahre. Fehlt die fällige Prüfung im laufenden Jahr, steht dort „offen“. Falsche Einträge löschst du in der Melderliste unter „Prüfungen“.
-  - **untereinander**: eine Zeile pro Prüfung, neueste zuerst, mit Knopf zum Löschen.
+  - **nebeneinander** (Vorgabe): eine Zeile pro Melder, eine Spalte pro Jahr ab der ersten Prüfung, mindestens 10 Jahre. Fehlt die fällige Prüfung im laufenden Jahr, steht dort „offen“. Falsche Einträge bearbeitest oder löschst du in der Melderliste unter „Prüfungen“.
+  - **untereinander**: eine Zeile pro Prüfung, neueste zuerst, mit Knöpfen zum Bearbeiten und Löschen.
 - Eine kleine Kachel zeigt nur die Zahlen, ein Tipp darauf öffnet die Liste.
 - Ab Symcon 9.1 zeigt auch die vergrößerte Ansicht die Kachel.
 
@@ -55,7 +55,7 @@ Den Ordner durch die neue Version ersetzen und Symcon neu starten. Melder und Pr
 ## Sicherheit und Datenschutz
 
 - **Gespeichert wird** je Prüfung: Nummer, Raum, Geschoss, Datum und Uhrzeit, drei Häkchen, Ergebnis und die Rolle (Eigentümer oder Mieter), keine Namen. Alles bleibt auf dem Symcon-Server, das Modul baut keine Verbindung ins Internet auf und legt keine WebHooks an.
-- **Zugriff:** Wer die Visualisierung öffnen darf, darf auch Prüfungen eintragen, löschen und exportieren. Deshalb dort ein Passwort setzen, besonders bei Zugriff von außen.
+- **Zugriff:** Wer die Visualisierung öffnen darf, darf auch Prüfungen eintragen, ändern, löschen und exportieren. Deshalb dort ein Passwort setzen, besonders bei Zugriff von außen.
 - **Weitergabe:** Erinnerungen mit Nummer, Raum und Geschoss gehen an die Meldezentrale, wenn das eingeschaltet ist. Sind dort Push oder E-Mail eingeschaltet, verlassen diese Texte den Server.
 - **Löschen:** Es gibt keine automatische Löschfrist. Einzelne Einträge in der Kachel löschen, alle mit „Alle Prüfungen löschen“ in der Instanz. Wird die Instanz gelöscht, sind auch die Prüfungen weg. Exportierte Excel-Dateien und Symcon-Sicherungen bleiben bestehen und müssen selbst gelöscht werden.
 
