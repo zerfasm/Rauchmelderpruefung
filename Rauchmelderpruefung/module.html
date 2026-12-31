@@ -49,6 +49,7 @@
     .form input[type=checkbox], .form input[type=radio] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent-color, #00cdab); }
     .form input[type=datetime-local] { padding: 3px 8px; border-radius: 6px; border: 1px solid rgba(128,128,128,.5); }
     .save { background: var(--accent-color, #00cdab); color: var(--on-accent-color, #fff); border-color: transparent; font-weight: 700; padding: 6px 14px; }
+    #export { margin-left: auto; align-self: center; }
     .ctr { text-align: center; }
     .grn { color: var(--grn); font-weight: 700; }
     [hidden] { display: none !important; }
@@ -74,7 +75,7 @@
 </style>
 </head>
 <body>
-<div id="tabs"><button class="tab" id="t1">Melderliste</button><button class="tab" id="t2">Protokoll</button></div>
+<div id="tabs"><button class="tab" id="t1">Melderliste</button><button class="tab" id="t2">Protokoll</button><button class="btn" id="export">Excel-Export</button></div>
 <div id="toast" role="status" hidden></div>
 <div id="view"><div id="sum"></div><div id="warn" role="status" hidden></div><div id="table"></div></div>
 <script>
@@ -88,7 +89,9 @@
     const roleKey = 'rauchmelder-rolle';
 
     function handleMessage(msg) {
-        data = typeof msg === 'string' ? JSON.parse(msg) : msg;
+        const d = typeof msg === 'string' ? JSON.parse(msg) : msg;
+        if (d.export) { saveFile(d.export); return; }
+        data = d;
         if (pending) {
             const e = data.log.find(x => x.nr === pending.nr && !pending.ids.includes(x.id));
             if (e) {
@@ -209,6 +212,7 @@
         $('toast').hidden = !last;
         if (last) $('toast').innerHTML = '<span>' + esc(last.nr) + ' eingetragen: ' + esc(last.text) + (last.r ? ', ' + (last.r === 'ok' ? 'OK' : 'Mangel') : '') + '</span><button class="btn" id="undo">Rückgängig</button>';
 
+        $('export').hidden = tab !== 2 || !data.log.length;
         $('t1').className = 'tab' + (tab === 1 ? ' on' : '');
         $('t2').className = 'tab' + (tab === 2 ? ' on' : '');
         const empty = tab === 1 ? !data.detectors.length : !data.log.length && !(view() === 3 && data.detectors.length);
@@ -216,6 +220,21 @@
             ? '<tr><td class="mut">' + (tab === 1 ? 'Noch keine Rauchmelder angelegt. Bitte in der Instanz eintragen.' : 'Noch keine Prüfungen eingetragen') + '</td></tr>'
             : tab === 1 ? head() + sorted(data.detectors).map(row).join('') : view() === 2 ? logRows() : logGrid()) + '</table>'
             + (view() === 3 && data.log.some(e => e.c) ? '<div id="key">Häkchen von links: ' + POINTS.map(esc).join(' · ') + '</div>' : '');
+    }
+
+    // Excel-Datei: anfordern, das Modul schickt sie an die Kachel zurück
+    let exportKey = '';
+    function saveFile(f) {
+        if (!exportKey || f.key !== exportKey) return; // eine andere offene Kachel hat exportiert
+        exportKey = '';
+        $('export').disabled = false;
+        const bytes = Uint8Array.from(atob(f.data), c => c.charCodeAt(0));
+        const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+        const a = Object.assign(document.createElement('a'), { href: url, download: f.name });
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
 
     function send(nr, ident, value) {
@@ -269,6 +288,12 @@
         }
     });
     $('toast').addEventListener('click', e => { if (e.target.id === 'undo' && last) { requestAction('DeleteCheck', last.id); } });
+    $('export').onclick = () => {
+        const key = exportKey = Date.now() + '-' + Math.random().toString(36).slice(2);
+        $('export').disabled = true;
+        requestAction('Export', key);
+        setTimeout(() => { if (exportKey === key) { exportKey = ''; $('export').disabled = false; } }, 15000);
+    };
     $('t1').onclick = () => { tab = 1; ask = null; render(); };
     $('t2').onclick = () => { tab = 2; ask = null; render(); };
     $('sum').onclick = () => { if (document.body.classList.contains('compact')) { opened = true; render(); } };

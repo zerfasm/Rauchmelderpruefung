@@ -151,6 +151,11 @@
             "type": "Button",
             "caption": "Fälligkeiten jetzt prüfen",
             "onClick": "echo RMP_Update($id);"
+        },
+        {
+            "type": "Button",
+            "caption": "Prüfprotokoll als Excel-Datei auf dem Symcon-Server speichern",
+            "onClick": "echo RMP_ExportExcel($id);"
         }
     ],
     "status": [

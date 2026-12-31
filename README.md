@@ -29,6 +29,12 @@ Aufbau, Schrift und Farben wie im Batteriemonitor der Meldezentrale. Ein Klick a
 - Eine kleine Kachel zeigt nur die Zahlen, ein Tipp darauf öffnet die Liste.
 - Ab Symcon 9.1 zeigt auch die vergrößerte Ansicht die Kachel.
 
+## Excel-Export
+
+- **In der Kachel:** Reiter „Protokoll“, Knopf **Excel-Export**. Der Browser lädt die Datei herunter. In der Symcon-App kann der Download je nach Gerät nicht möglich sein, dann im Browser exportieren.
+- **In der Instanz:** Der Knopf unten im Formular speichert die Datei auf dem Symcon-Server im Ordner `Rauchmelderpruefung` des Symcon-Verzeichnisses.
+- Die Datei hat zwei Blätter: „Jahresübersicht“ (Prüfungen nebeneinander) und „Prüfungen“ (eine Zeile pro Prüfung mit allen Häkchen, zum Filtern).
+
 ## Update
 
 Den Ordner durch die neue Version ersetzen und Symcon neu starten. Melder und Protokoll bleiben erhalten.
@@ -54,4 +60,5 @@ Den Ordner durch die neue Version ersetzen und Symcon neu starten. Melder und Pr
 | `RMP_AddCheck($id, 'RM-01', $zeitstempel)` | Prüfung nachtragen |
 | `RMP_DeleteCheck($id, $eintragID)` | Eintrag löschen |
 | `RMP_GetLog($id)` | Protokoll als JSON |
+| `RMP_ExportExcel($id)` | Excel-Datei auf dem Server speichern |
 | `RMP_Update($id)` | Fälligkeiten neu berechnen |

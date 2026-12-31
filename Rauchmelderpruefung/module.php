@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/../libs/Xlsx.php';
+
 /**
  * Rauchmelderprüfung
  *
@@ -14,6 +16,7 @@ class Rauchmelderpruefung extends IPSModule
 {
     private const RESULTS = ['ok', 'defect'];
     private const ROLES = ['Eigentümer', 'Mieter'];
+    private const POINTS = ['Öffnungen & 50 cm frei', 'Keine Schäden / entstaubt', 'Prüftaste / Signal OK'];
     private const SOON_DAYS = 30;        // „Bald fällig“ in der Kachel
     private const DOUBLE_TAP = 60;       // Sekunden, in denen ein zweiter Druck ignoriert wird
     private const DAILY_HOUR = 9;        // tägliche Kontrolle, nicht nachts, damit kein Push weckt
@@ -86,6 +89,10 @@ class Rauchmelderpruefung extends IPSModule
             case 'Check':
                 $this->CheckFromTile(json_decode((string) $Value, true));
                 break;
+            case 'Export':
+                // geht an alle offenen Kacheln, gespeichert wird nur dort, wo der Knopf gedrückt wurde
+                $this->UpdateVisualizationValue(json_encode(['export' => ['key' => (string) $Value, 'name' => $this->ExportName(), 'data' => base64_encode($this->BuildExcel())]]));
+                break;
             case 'DeleteCheck':
                 $this->DeleteCheck((int) $Value);
                 break;
@@ -130,6 +137,17 @@ class Rauchmelderpruefung extends IPSModule
     public function GetLog(): string
     {
         return json_encode($this->ReadLog(), JSON_UNESCAPED_UNICODE);
+    }
+
+    /** Prüfprotokoll als Excel-Datei auf dem Symcon-Server ablegen. Rückgabe: Text mit dem Pfad */
+    public function ExportExcel(): string
+    {
+        $dir = rtrim(IPS_GetKernelDir(), '/\\') . DIRECTORY_SEPARATOR . 'Rauchmelderpruefung';
+        $path = $dir . DIRECTORY_SEPARATOR . $this->ExportName();
+        if ((!is_dir($dir) && !@mkdir($dir, 0775, true)) || @file_put_contents($path, $this->BuildExcel()) === false) {
+            return 'Datei konnte nicht geschrieben werden: ' . $path;
+        }
+        return 'Gespeichert: ' . $path;
     }
 
     /** Fälligkeiten berechnen, Variablen, Kachel und Meldezentrale aktualisieren. */
@@ -410,6 +428,67 @@ class Rauchmelderpruefung extends IPSModule
             $next = strtotime('+1 day', $next);
         }
         $this->SetTimerInterval('Daily', ($next - $now) * 1000);
+    }
+
+    // ------------------------------------------------------------------
+    // Excel-Export
+    // ------------------------------------------------------------------
+
+    private function ExportName(): string
+    {
+        return 'Rauchmelder-Pruefprotokoll_' . date('Y-m-d_H-i', $this->Now()) . '.xlsx';
+    }
+
+    /** Zwei Blätter: Jahresübersicht (Prüfungen nebeneinander) und alle Prüfungen untereinander */
+    private function BuildExcel(): string
+    {
+        $data = $this->BuildData();
+        $title = [['Rauchmelder-Prüfprotokoll, Stand ' . date('d.m.Y, H:i', $this->Now()) . ' Uhr', RauchmelderXlsx::TITLE]];
+        $head = fn (array $names) => array_map(fn ($n) => [$n, RauchmelderXlsx::HEAD], $names);
+        $result = fn (array $e) => !isset($e['r']) ? '' : ($e['r'] === 'ok' ? 'OK' : 'Mangel');
+        $style = fn (string $text) => $text === 'Mangel' ? RauchmelderXlsx::BAD : RauchmelderXlsx::GOOD;
+
+        // entfernte Melder mit alten Prüfungen bleiben wie in der Kachel im Protokoll
+        $detectors = array_column($data['detectors'], null, 'nr');
+        foreach ($data['log'] as $e) {
+            $detectors[$e['nr']] ??= ['nr' => $e['nr'], 'room' => $e['room'], 'floor' => $e['floor'], 'replaceBy' => 0];
+        }
+        $replace = fn (string $nr) => [$detectors[$nr]['replaceBy'] ?: null, RauchmelderXlsx::DATE];
+
+        $first = $data['year'];
+        foreach ($data['log'] as $e) {
+            $first = min($first, (int) date('Y', $e['t']));
+        }
+        $years = range($first, max($first + 9, $data['year']));
+        $rows = [$title, [], $head(array_merge(['Nummer', 'Raum', 'Geschoss', 'Austauschbar bis'], array_map('strval', $years)))];
+        foreach ($detectors as $d) {
+            $row = [$d['nr'], $d['room'], $d['floor'], $replace($d['nr'])];
+            foreach ($years as $year) {
+                $texts = [];
+                $bad = false;
+                foreach ($data['log'] as $e) {
+                    if ($e['nr'] === $d['nr'] && (int) date('Y', $e['t']) === $year) {
+                        $texts[] = implode("\n", array_filter([date('d.m.Y H:i', $e['t']), $result($e), $e['by'] ?? '']));
+                        $bad = $bad || $result($e) === 'Mangel';
+                    }
+                }
+                $row[] = [implode("\n\n", $texts), $bad ? RauchmelderXlsx::BAD : RauchmelderXlsx::TEXT];
+            }
+            $rows[] = $row;
+        }
+        $xlsx = new RauchmelderXlsx();
+        $xlsx->AddSheet('Jahresübersicht', $rows, array_merge([26, 20, 17, 18], array_fill(0, count($years), 17)), 1);
+
+        $rows = [$title, [], $head(array_merge(['Datum', 'Nummer', 'Raum', 'Geschoss', 'Austauschbar bis'], self::POINTS, ['Ergebnis', 'Geprüft durch']))];
+        foreach ($data['log'] as $e) {
+            $row = [[$e['t'], RauchmelderXlsx::DATETIME], $e['nr'], $e['room'], $e['floor'], $replace($e['nr'])];
+            foreach (array_keys(self::POINTS) as $i) {
+                $row[] = isset($e['c']) ? ($e['c'][$i] ? 'ja' : 'nein') : '';
+            }
+            $rows[] = array_merge($row, [[$result($e), $style($result($e))], $e['by'] ?? '']);
+        }
+        $xlsx->AddSheet('Prüfungen', $rows, [18, 26, 20, 17, 18, 16, 18, 16, 12, 16], 0);
+        return $xlsx->Build();
     }
 
     // ------------------------------------------------------------------
