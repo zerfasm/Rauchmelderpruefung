@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<style>
+    /* Farben wie in der Meldezentrale */
+    :root { --red: #e53935; --yel: #f2b705; --grn: #34a853; --acc: var(--accent-color, #00c2a8); --ink: var(--content-color, #888); }
+    * { box-sizing: border-box; min-width: 0; }
+    html, body { height: 100%; margin: 0; overflow: hidden; font-family: inherit; }
+    body { display: flex; flex-direction: column; color: var(--content-color); }
+    button, input { font: inherit; color: inherit; min-height: 40px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--ink) 25%, transparent); background: transparent; }
+    button { cursor: pointer; padding: 4px 12px; }
+    button:disabled { opacity: .5; cursor: default; }
+    :focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+    .go { background: var(--acc); color: var(--on-accent-color, #fff); border-color: transparent; font-weight: 600; }
+    #sum { display: flex; gap: 6px; padding-bottom: 6px; }
+    #sum div { flex: 1; text-align: center; border-radius: 8px; padding: 6px 4px; font-size: .85em; background: color-mix(in srgb, var(--c) 14%, transparent); }
+    #sum b { display: block; font-size: 1.6em; line-height: 1.2; color: var(--c); }
+    .box { border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; background: color-mix(in srgb, var(--c) 14%, transparent); overflow-wrap: anywhere; }
+    .box div + div { margin-top: 4px; }
+    #warn { --c: var(--red); max-height: 35%; overflow-y: auto; flex: none; }
+    #toast { --c: var(--grn); display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+    #toast button { flex: none; }
+    #tabs { display: flex; gap: 4px; margin-bottom: 4px; }
+    .tab { border-color: transparent; opacity: .75; }
+    .tab.on { opacity: 1; font-weight: 600; background: color-mix(in srgb, var(--acc) 20%, transparent); }
+    #list { flex: 1; overflow-y: auto; }
+    .row { display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 8px 4px 8px 0; border-bottom: 1px solid color-mix(in srgb, var(--ink) 15%, transparent); }
+    .stripe { align-self: stretch; border-radius: 2px; background: var(--c); }
+    .open { border: 0; padding: 0; text-align: left; overflow-wrap: anywhere; }
+    .row small { display: block; font-size: .8em; }
+    .st { font-weight: 600; }
+    .det { grid-column: 2 / -1; }
+    .entry { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: .9em; }
+    .back { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; padding-top: 6px; }
+    .back label { flex: 1 1 190px; font-size: .85em; }
+    .back input { width: 100%; padding: 4px 8px; }
+    #empty { padding: 20px; text-align: center; opacity: .7; }
+    [hidden] { display: none !important; }
+    /* Kleine Kachel: nur die Zahlen */
+    body.compact > :not(#sum) { display: none !important; }
+    body.compact #sum { flex: 1; align-items: center; }
+</style>
+</head>
+<body>
+<div id="sum"></div>
+<div id="warn" class="box" role="status" hidden></div>
+<div id="toast" class="box" role="status" hidden></div>
+<div id="tabs"><button class="tab" id="t1">Melder</button><button class="tab" id="t2">Protokoll</button></div>
+<div id="list"></div>
+<div id="empty" hidden></div>
+<script>
+    const $ = id => document.getElementById(id);
+    const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+    const COLORS = ['var(--red)', 'var(--yel)', 'var(--grn)'];
+    let data = { detectors: [], log: [] };
+    let tab = 1, sel = null, ask = null, last = null;
+    let pending = null; // {nr, ids}: auf die Bestätigung des Servers warten
+    let draft = '';
+
+    function handleMessage(msg) {
+        data = typeof msg === 'string' ? JSON.parse(msg) : msg;
+        if (pending) {
+            const e = data.log.find(x => x.nr === pending.nr && !pending.ids.includes(x.id));
+            if (e) { last = e; draft = ''; }
+            pending = null;
+        }
+        if (last && !data.log.some(e => e.id === last.id && e.nr === last.nr)) last = null;
+        render();
+    }
+
+    function status(d) {
+        if (!d.last) return 'Noch nie geprüft';
+        if (d.level === 0) return d.dueToday ? 'Prüfung heute fällig' : 'Überfällig seit ' + d.dueText;
+        return d.level === 1 ? 'Fällig am ' + d.dueText : 'Nächste Prüfung bis ' + d.dueText;
+    }
+
+    function detail(d) {
+        const log = data.log.filter(e => e.nr === d.nr);
+        const rep = d.badReplace ? 'Austauschdatum ungültig, bitte in der Instanz korrigieren' : d.replaceText ? 'Austausch bis ' + d.replaceText : 'Kein Austauschdatum eingetragen';
+        return '<div class="det"><small>' + rep + '</small>'
+            + (log.length ? log.map(e => '<div class="entry"><span>' + esc(e.text) + '</span><button data-del="' + e.id + '">' + (ask === e.id ? 'Wirklich löschen?' : 'Löschen') + '</button></div>').join('') : '<div class="entry">Noch keine Prüfung eingetragen.</div>')
+            + '<div class="back"><label>Prüfung nachtragen<input id="when" type="datetime-local" value="' + esc(draft) + '"></label><button data-add="1">Eintragen</button></div></div>';
+    }
+
+    function render() {
+        document.body.classList.toggle('compact', window.innerHeight < 230);
+        const n = [0, 0, 0];
+        data.detectors.forEach(d => n[d.level]++);
+        $('sum').innerHTML = ['Fällig', 'Bald fällig', 'Geprüft'].map((t, i) => '<div style="--c:' + COLORS[i] + '"><b>' + n[i] + '</b>' + t + '</div>').join('');
+
+        const due = data.detectors.filter(d => d.level === 0), rep = data.detectors.filter(d => d.replaceDue);
+        $('warn').hidden = !due.length && !rep.length;
+        $('warn').innerHTML = (due.length ? '<div><b>Jährliche Prüfung fällig:</b> ' + due.map(d => esc((d.nr + ' ' + d.room).trim())).join(', ') + '</div>' : '')
+            + rep.map(d => '<div><b>Rauchmelder austauschen:</b> ' + esc([(d.nr + ' ' + d.room).trim(), d.floor].filter(Boolean).join(', ')) + '. ' + (d.expired ? 'Abgelaufen am ' : 'Läuft ab am ') + d.replaceText + '</div>').join('');
+
+        $('toast').hidden = !last;
+        if (last) $('toast').innerHTML = '<span>' + esc(last.nr) + ' eingetragen: ' + esc(last.text) + '</span><button id="undo">Rückgängig</button>';
+
+        $('t1').className = 'tab' + (tab === 1 ? ' on' : '');
+        $('t2').className = 'tab' + (tab === 2 ? ' on' : '');
+        $('list').innerHTML = tab === 1
+            ? data.detectors.map((d, i) => '<div class="row" style="--c:' + COLORS[d.level] + '"><div class="stripe"></div>'
+                + '<button class="open" data-sel="' + i + '" aria-expanded="' + (sel === d.nr) + '"><b>' + esc(d.nr) + '</b> ' + esc(d.room)
+                + '<small>' + esc(d.floor) + '</small>' + (d.last ? '<small>Zuletzt ' + esc(d.lastText) + '</small>' : '') + '<small class="st">' + status(d) + '</small></button>'
+                + '<button class="go" data-check="' + i + '"' + (pending ? ' disabled' : '') + ' aria-label="' + esc(d.nr) + ' geprüft">Geprüft</button>'
+                + (sel === d.nr ? detail(d) : '') + '</div>').join('')
+            : data.log.map(e => '<div class="row" style="--c:var(--grn)"><div class="stripe"></div><span><b>' + esc(e.nr) + '</b> ' + esc(e.room) + '<small>' + esc(e.floor) + '</small></span><span>' + esc(e.text) + '</span></div>').join('');
+        const none = tab === 1 ? !data.detectors.length : !data.log.length;
+        $('empty').hidden = !none;
+        $('empty').textContent = tab === 1 ? 'Noch keine Rauchmelder angelegt. Bitte in der Instanz eintragen.' : 'Noch keine Prüfungen eingetragen.';
+    }
+
+    function send(nr, ident, value) {
+        const mine = pending = { nr, ids: data.log.map(e => e.id) };
+        render();
+        requestAction(ident, value);
+        setTimeout(() => { if (pending === mine) { pending = null; render(); } }, 5000); // Server antwortet nicht: Knöpfe wieder freigeben
+    }
+
+    $('list').addEventListener('input', e => { if (e.target.id === 'when') draft = e.target.value; });
+    $('list').addEventListener('click', e => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        const s = b.dataset;
+        if (s.check !== undefined) {
+            const nr = data.detectors[s.check].nr;
+            send(nr, 'Check', nr);
+        } else if (s.sel !== undefined) {
+            const nr = data.detectors[s.sel].nr;
+            sel = sel === nr ? null : nr; ask = null; draft = '';
+            render();
+        } else if (s.del !== undefined) {
+            const id = Number(s.del);
+            if (ask === id) { ask = null; requestAction('DeleteCheck', id); } else { ask = id; render(); }
+        } else if (s.add !== undefined) {
+            if (draft && new Date(draft) <= new Date()) send(sel, 'AddCheck', JSON.stringify({ nr: sel, t: draft }));
+            else $('when').focus();
+        }
+    });
+    $('toast').addEventListener('click', e => { if (e.target.id === 'undo' && last) { requestAction('DeleteCheck', last.id); } });
+    $('t1').onclick = () => { tab = 1; render(); };
+    $('t2').onclick = () => { tab = 2; render(); };
+    window.addEventListener('resize', () => { if (document.activeElement.id !== 'when') render(); });
+</script>
+</body>
+</html>

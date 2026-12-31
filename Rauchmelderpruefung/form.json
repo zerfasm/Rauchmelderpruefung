@@ -1,0 +1,147 @@
+{
+    "elements": [
+        {
+            "type": "Label",
+            "caption": "Jeden Rauchmelder einmal eintragen. Die Prüfungen werden danach in der Kachel mit „Geprüft“ protokolliert."
+        },
+        {
+            "type": "List",
+            "name": "Detectors",
+            "caption": "Rauchmelder",
+            "rowCount": 12,
+            "add": true,
+            "delete": true,
+            "columns": [
+                {
+                    "caption": "Nummer",
+                    "name": "Number",
+                    "width": "160px",
+                    "add": "",
+                    "edit": {
+                        "type": "ValidationTextBox",
+                        "validate": "^.*\\S.*$"
+                    }
+                },
+                {
+                    "caption": "Geschoss",
+                    "name": "Floor",
+                    "width": "180px",
+                    "add": "Erdgeschoss",
+                    "edit": {
+                        "type": "Select",
+                        "options": [
+                            {
+                                "caption": "Erdgeschoss",
+                                "value": "Erdgeschoss"
+                            },
+                            {
+                                "caption": "Kellergeschoss",
+                                "value": "Kellergeschoss"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "caption": "Raum",
+                    "name": "Room",
+                    "width": "auto",
+                    "add": "",
+                    "edit": {
+                        "type": "ValidationTextBox"
+                    }
+                },
+                {
+                    "caption": "Austausch bis (TT.MM.JJJJ)",
+                    "name": "ReplaceBy",
+                    "width": "230px",
+                    "add": "",
+                    "edit": {
+                        "type": "ValidationTextBox",
+                        "validate": "^([0-9]{1,2}\\.[0-9]{1,2}\\.[0-9]{4})?$"
+                    }
+                }
+            ]
+        },
+        {
+            "type": "NumberSpinner",
+            "name": "ReplaceLeadMonths",
+            "caption": "An den Austausch erinnern, vorher",
+            "suffix": " Monate",
+            "minimum": 1,
+            "maximum": 24
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Meldezentrale",
+            "expanded": true,
+            "items": [
+                {
+                    "type": "CheckBox",
+                    "name": "SendMessages",
+                    "caption": "Erinnerungen an das Meldeprotokoll IP-Symcon senden"
+                },
+                {
+                    "type": "SelectInstance",
+                    "name": "MessageInstanceID",
+                    "caption": "Meldeprotokoll IP-Symcon (leer = automatisch)",
+                    "width": "500px",
+                    "validModules": [
+                        "{2981929E-BBF8-489C-B1CC-B9063CF10CF4}"
+                    ]
+                },
+                {
+                    "type": "Select",
+                    "name": "MessageSeverity",
+                    "caption": "Schweregrad",
+                    "options": [
+                        {
+                            "caption": "Hinweis",
+                            "value": "NOTIFY"
+                        },
+                        {
+                            "caption": "Warnung",
+                            "value": "WARNING"
+                        },
+                        {
+                            "caption": "Fehler",
+                            "value": "ERROR"
+                        }
+                    ]
+                },
+                {
+                    "type": "Label",
+                    "caption": "Thema der Meldungen ist „Wartung“. Ob daraus ein Push wird, stellst du im Meldeprotokoll unter „Push-Benachrichtigungen“ ein. Dort ist ab Werk nur „Fehler“ angehakt."
+                }
+            ]
+        }
+    ],
+    "actions": [
+        {
+            "type": "Button",
+            "caption": "Fälligkeiten jetzt prüfen",
+            "onClick": "echo RMP_Update($id);"
+        }
+    ],
+    "status": [
+        {
+            "code": 102,
+            "icon": "active",
+            "caption": "Aktiv"
+        },
+        {
+            "code": 104,
+            "icon": "inactive",
+            "caption": "Bitte mindestens einen Rauchmelder eintragen"
+        },
+        {
+            "code": 201,
+            "icon": "error",
+            "caption": "Eine Nummer fehlt oder ist doppelt. Diese Zeile wird ignoriert, bitte korrigieren"
+        },
+        {
+            "code": 202,
+            "icon": "error",
+            "caption": "Ein Austauschdatum ist ungültig (TT.MM.JJJJ). Für diesen Melder kommt keine Austausch-Erinnerung"
+        }
+    ]
+}

@@ -1,0 +1,414 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Rauchmelderprüfung
+ *
+ * @author Zerfasm
+ *
+ * Protokolliert Rauchmelder-Prüfungen per Knopfdruck, erinnert jährlich an die
+ * nächste Prüfung und rechtzeitig an den Austausch.
+ */
+class Rauchmelderpruefung extends IPSModule
+{
+    private const CHECK_MONTHS = 12;     // Prüfung einmal im Jahr
+    private const SOON_DAYS = 30;        // „Bald fällig“ in der Kachel
+    private const DOUBLE_TAP = 60;       // Sekunden, in denen ein zweiter Druck ignoriert wird
+    private const DAILY_HOUR = 9;        // tägliche Kontrolle, nicht nachts, damit kein Push weckt
+    private const LOG_MODULE = '{2981929E-BBF8-489C-B1CC-B9063CF10CF4}'; // Meldeprotokoll IP-Symcon
+
+    // ------------------------------------------------------------------
+    // Lebenszyklus
+    // ------------------------------------------------------------------
+
+    public function Create()
+    {
+        parent::Create();
+
+        $this->RegisterPropertyString('Detectors', '[]');
+        $this->RegisterPropertyInteger('ReplaceLeadMonths', 3);
+        $this->RegisterPropertyBoolean('SendMessages', true);
+        $this->RegisterPropertyInteger('MessageInstanceID', 0);
+        $this->RegisterPropertyString('MessageSeverity', 'WARNING');
+
+        // Prüfungen: [{id, nr, t, floor, room}], bleiben in der Symcon-Sicherung enthalten
+        $this->RegisterAttributeString('Log', '[]');
+        // Offene Meldungen in der Meldezentrale: Schlüssel => Instanz-ID
+        $this->RegisterAttributeString('Sent', '{}');
+
+        $this->RegisterTimer('Daily', 0, 'RMP_Update($_IPS[\'TARGET\']);');
+
+        $this->SetVisualizationType(1);
+    }
+
+    public function ApplyChanges()
+    {
+        parent::ApplyChanges();
+
+        $this->RegisterMessage(0, IPS_KERNELSTARTED);
+        if (IPS_GetKernelRunlevel() !== KR_READY) {
+            return;
+        }
+
+        $this->RegisterVariableInteger('ChecksDue', 'Prüfungen fällig', '', 1);
+        $this->RegisterVariableInteger('ReplacementsDue', 'Austausch fällig', '', 2);
+        $this->RegisterVariableString('Reminder', 'Erinnerung', '', 3);
+
+        $errors = [];
+        $count = count($this->GetDetectors($errors));
+        $this->SetSummary($count . ' Rauchmelder');
+        if ($errors) {
+            $this->SetStatus(min($errors));
+        } else {
+            $this->SetStatus($count > 0 ? IS_ACTIVE : IS_INACTIVE);
+        }
+
+        $this->Update();
+    }
+
+    public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
+    {
+        if ($Message === IPS_KERNELSTARTED) {
+            $this->ApplyChanges();
+        }
+    }
+
+    public function RequestAction($Ident, $Value)
+    {
+        switch ($Ident) {
+            case 'Check':
+                $this->Check((string) $Value);
+                break;
+            case 'AddCheck':
+                $data = json_decode((string) $Value, true);
+                $time = DateTime::createFromFormat('!Y-m-d\TH:i', substr((string) ($data['t'] ?? ''), 0, 16));
+                if (!is_array($data) || $time === false) {
+                    throw new Exception('Ungültiges Datum');
+                }
+                $this->AddCheck((string) ($data['nr'] ?? ''), $time->getTimestamp());
+                break;
+            case 'DeleteCheck':
+                $this->DeleteCheck((int) $Value);
+                break;
+            default:
+                throw new Exception('Ungültiger Ident: ' . $Ident);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Öffentliche Funktionen (RMP_*)
+    // ------------------------------------------------------------------
+
+    /** Prüfung mit aktuellem Datum und aktueller Uhrzeit eintragen. */
+    public function Check(string $Number): bool
+    {
+        return $this->Store($Number, $this->Now(), true);
+    }
+
+    /** Prüfung mit einem früheren Zeitpunkt (Unix-Zeitstempel) nachtragen. */
+    public function AddCheck(string $Number, int $Timestamp): bool
+    {
+        if ($Timestamp <= 0 || $Timestamp > $this->Now()) {
+            throw new Exception('Der Zeitpunkt der Prüfung darf nicht in der Zukunft liegen');
+        }
+        return $this->Store($Number, $Timestamp, false);
+    }
+
+    /** Einen Eintrag aus dem Protokoll entfernen (Fehleingabe). */
+    public function DeleteCheck(int $EntryID): bool
+    {
+        $deleted = $this->ChangeLog(function (array &$log) use ($EntryID) {
+            $before = count($log);
+            $log = array_values(array_filter($log, fn ($e) => $e['id'] !== $EntryID));
+            return count($log) < $before;
+        });
+        $this->Update();
+        return $deleted;
+    }
+
+    /** Alle Prüfungen als JSON, neueste zuerst: id, nr, t (Unix-Zeit), floor, room. */
+    public function GetLog(): string
+    {
+        return json_encode($this->ReadLog(), JSON_UNESCAPED_UNICODE);
+    }
+
+    /** Fälligkeiten berechnen, Variablen, Kachel und Meldezentrale aktualisieren. */
+    public function Update(): string
+    {
+        $data = $this->BuildData();
+
+        $lines = [];
+        $messages = [];
+        $checks = 0;
+        $replacements = 0;
+        foreach ($data['detectors'] as $d) {
+            $name = $this->DisplayName($d);
+            if ($d['level'] === 0) {
+                $checks++;
+                $text = $d['last'] === 0
+                    ? 'Rauchmelder ' . $name . ' prüfen: noch keine Prüfung eingetragen'
+                    : 'Rauchmelder ' . $name . ' prüfen: jährliche Prüfung fällig seit ' . $this->FormatDate($d['due']);
+                $messages[$this->MessageKey('PRUEFUNG', $d['nr'])] = $text;
+                $lines[] = $text;
+            }
+            if ($d['replaceDue']) {
+                $replacements++;
+                $text = 'Rauchmelder ' . $name . ' austauschen: Austauschdatum ' . $this->FormatDate($d['replaceBy']);
+                $messages[$this->MessageKey('AUSTAUSCH', $d['nr'])] = $text;
+                $lines[] = $text;
+            }
+        }
+
+        $reminder = $lines ? implode("\n", $lines) : 'Nichts fällig';
+        $this->SetValue('ChecksDue', $checks);
+        $this->SetValue('ReplacementsDue', $replacements);
+        $this->SetValue('Reminder', $reminder);
+
+        $this->UpdateVisualizationValue(json_encode($data, JSON_UNESCAPED_UNICODE));
+        $this->SyncMessages($messages);
+        $this->ScheduleDaily();
+
+        return $reminder;
+    }
+
+    public function GetVisualizationTile()
+    {
+        $json = json_encode($this->BuildData(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+        return file_get_contents(__DIR__ . '/module.html') . '<script>handleMessage(' . $json . ');</script>';
+    }
+
+    // ------------------------------------------------------------------
+    // Protokoll
+    // ------------------------------------------------------------------
+
+    private function Store(string $number, int $timestamp, bool $now): bool
+    {
+        $number = trim($number);
+        $errors = [];
+        $detector = null;
+        foreach ($this->GetDetectors($errors) as $d) {
+            if ($d['nr'] === $number) {
+                $detector = $d;
+            }
+        }
+        if ($detector === null) {
+            throw new Exception('Rauchmelder nicht gefunden: ' . $number);
+        }
+
+        $stored = $this->ChangeLog(function (array &$log) use ($detector, $timestamp, $now) {
+            $id = 0;
+            foreach ($log as $e) {
+                $id = max($id, $e['id']);
+                if ($e['nr'] !== $detector['nr']) {
+                    continue;
+                }
+                $gap = abs($timestamp - $e['t']);
+                if ($gap === 0 || ($now && $gap < self::DOUBLE_TAP)) {
+                    return false;
+                }
+            }
+            $log[] = ['id' => $id + 1, 'nr' => $detector['nr'], 't' => $timestamp, 'floor' => $detector['floor'], 'room' => $detector['room']];
+            usort($log, fn ($a, $b) => [$b['t'], $b['id']] <=> [$a['t'], $a['id']]);
+            return true;
+        });
+        $this->Update();
+        return $stored;
+    }
+
+    private function ReadLog(): array
+    {
+        return json_decode($this->ReadAttributeString('Log'), true) ?: [];
+    }
+
+    /** Ändert das Protokoll unter einer Sperre, damit gleichzeitige Eingaben sich nicht überschreiben. */
+    private function ChangeLog(callable $change): bool
+    {
+        $lock = 'RMP_Log_' . $this->InstanceID;
+        if (!IPS_SemaphoreEnter($lock, 5000)) {
+            throw new Exception('Das Protokoll ist gerade gesperrt, bitte noch einmal versuchen');
+        }
+        try {
+            $log = $this->ReadLog();
+            $changed = $change($log);
+            if ($changed) {
+                $this->WriteAttributeString('Log', json_encode($log, JSON_UNESCAPED_UNICODE));
+            }
+            return $changed;
+        } finally {
+            IPS_SemaphoreLeave($lock);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Melder und Fälligkeiten
+    // ------------------------------------------------------------------
+
+    /** Gültige Melder aus der Konfiguration. $errors erhält die Statuscodes gefundener Fehler. */
+    private function GetDetectors(array &$errors): array
+    {
+        $out = [];
+        $seen = [];
+        foreach (json_decode($this->ReadPropertyString('Detectors'), true) ?: [] as $row) {
+            $number = trim((string) ($row['Number'] ?? ''));
+            if ($number === '' || in_array($number, $seen, true)) {
+                $errors[] = 201;
+                continue;
+            }
+            $seen[] = $number;
+
+            $text = trim((string) ($row['ReplaceBy'] ?? ''));
+            $replaceBy = 0;
+            if ($text !== '') {
+                $replaceBy = $this->ParseDate($text);
+                if ($replaceBy === 0) {
+                    $errors[] = 202;
+                }
+            }
+            $out[] = [
+                'nr'         => $number,
+                'floor'      => (string) ($row['Floor'] ?? ''),
+                'room'       => trim((string) ($row['Room'] ?? '')),
+                'replaceBy'  => $replaceBy,
+                'badReplace' => $text !== '' && $replaceBy === 0
+            ];
+        }
+        return $out;
+    }
+
+    private function BuildData(): array
+    {
+        $now = $this->Now();
+        $today = $this->Day($now);
+        $soon = strtotime('+' . self::SOON_DAYS . ' days', $today);
+        $lead = max(1, min(24, $this->ReadPropertyInteger('ReplaceLeadMonths')));
+        $log = $this->ReadLog();
+
+        $errors = [];
+        $detectors = [];
+        foreach ($this->GetDetectors($errors) as $d) {
+            $last = 0;
+            foreach ($log as $e) {
+                if ($e['nr'] === $d['nr']) {
+                    $last = max($last, $e['t']);
+                }
+            }
+            $due = $last === 0 ? 0 : $this->AddMonths($this->Day($last), self::CHECK_MONTHS);
+            $detectors[] = $d + [
+                'last'       => $last,
+                'due'        => $due,
+                'level'      => $due <= $today ? 0 : ($due <= $soon ? 1 : 2), // 0 fällig, 1 bald, 2 in Ordnung
+                'dueToday'   => $due === $today,
+                'replaceDue' => $d['replaceBy'] > 0 && $today >= $this->AddMonths($d['replaceBy'], -$lead),
+                'expired'    => $d['replaceBy'] > 0 && $d['replaceBy'] < $today
+            ];
+        }
+        // Zeiten zusätzlich fertig formatiert, damit überall die Zeitzone des Servers gilt
+        foreach ($log as &$e) {
+            $e['text'] = date('d.m.Y, H:i', $e['t']) . ' Uhr';
+        }
+        unset($e);
+        foreach ($detectors as &$d) {
+            $d['lastText'] = $d['last'] ? date('d.m.Y, H:i', $d['last']) . ' Uhr' : '';
+            $d['dueText'] = $d['due'] ? $this->FormatDate($d['due']) : '';
+            $d['replaceText'] = $d['replaceBy'] ? $this->FormatDate($d['replaceBy']) : '';
+        }
+        unset($d);
+
+        return ['detectors' => $detectors, 'log' => $log];
+    }
+
+    /** Aktuelle Zeit; eigene Methode, damit Tests ein Datum vorgeben können. */
+    protected function Now(): int
+    {
+        return time();
+    }
+
+    private function Day(int $timestamp): int
+    {
+        return strtotime('today', $timestamp);
+    }
+
+    /** Monate addieren, ohne in den Folgemonat zu rutschen (31.05. minus 3 Monate = 28./29.02.). */
+    private function AddMonths(int $day, int $months): int
+    {
+        $first = mktime(0, 0, 0, (int) date('n', $day) + $months, 1, (int) date('Y', $day));
+        return mktime(0, 0, 0, (int) date('n', $first), min((int) date('j', $day), (int) date('t', $first)), (int) date('Y', $first));
+    }
+
+    private function ParseDate(string $text): int
+    {
+        if (!preg_match('/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/', $text, $m) || !checkdate((int) $m[2], (int) $m[1], (int) $m[3])) {
+            return 0;
+        }
+        return max(0, (int) mktime(0, 0, 0, (int) $m[2], (int) $m[1], (int) $m[3]));
+    }
+
+    private function FormatDate(int $timestamp): string
+    {
+        return date('d.m.Y', $timestamp);
+    }
+
+    private function DisplayName(array $d): string
+    {
+        $place = implode(', ', array_filter([$d['room'], $d['floor']], fn ($s) => $s !== ''));
+        return $d['nr'] . ($place !== '' ? ' (' . $place . ')' : '');
+    }
+
+    private function ScheduleDaily(): void
+    {
+        $now = $this->Now();
+        $next = mktime(self::DAILY_HOUR, 0, 0, (int) date('n', $now), (int) date('j', $now), (int) date('Y', $now));
+        if ($next <= $now) {
+            $next = strtotime('+1 day', $next);
+        }
+        $this->SetTimerInterval('Daily', ($next - $now) * 1000);
+    }
+
+    // ------------------------------------------------------------------
+    // Meldezentrale
+    // ------------------------------------------------------------------
+
+    private function MessageKey(string $kind, string $number): string
+    {
+        return 'RAUCHMELDER:' . $this->InstanceID . ':' . $kind . ':' . $number;
+    }
+
+    private function MessageInstance(): int
+    {
+        if (!$this->ReadPropertyBoolean('SendMessages') || !function_exists('MZS_SetState')) {
+            return 0;
+        }
+        $id = $this->ReadPropertyInteger('MessageInstanceID');
+        if ($id === 0) {
+            $id = IPS_GetInstanceListByModuleID(self::LOG_MODULE)[0] ?? 0;
+        }
+        return $id > 0 && IPS_InstanceExists($id) ? $id : 0;
+    }
+
+    /** Fällige Punkte als offene Meldung setzen, erledigte beenden. */
+    private function SyncMessages(array $messages): void
+    {
+        $target = $this->MessageInstance();
+        $sent = json_decode($this->ReadAttributeString('Sent'), true) ?: [];
+
+        foreach ($sent as $key => $instance) {
+            if ($instance === $target && isset($messages[$key])) {
+                continue;
+            }
+            if (function_exists('MZS_ClearState') && IPS_InstanceExists($instance)) {
+                @MZS_ClearState($instance, $key, isset($messages[$key]) ? '' : 'Rauchmelder-Erinnerung erledigt: ' . explode(':', $key, 4)[3]);
+            }
+            unset($sent[$key]);
+        }
+        if ($target > 0) {
+            $severity = $this->ReadPropertyString('MessageSeverity');
+            foreach ($messages as $key => $text) {
+                // SetState meldet nur beim ersten Mal, danach bleibt die Meldung offen
+                @MZS_SetState($target, $key, $severity, 'MAINTENANCE', 'Rauchmelder', $text);
+                $sent[$key] = $target;
+            }
+        }
+        $this->WriteAttributeString('Sent', json_encode($sent, JSON_UNESCAPED_UNICODE | JSON_FORCE_OBJECT));
+    }
+}

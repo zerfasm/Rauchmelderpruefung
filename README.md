@@ -1,0 +1,46 @@
+# Rauchmelderprüfung für IP-Symcon
+
+Autor: Zerfasm
+
+Protokolliert die Prüfung jedes Rauchmelders mit Datum und Uhrzeit per Knopfdruck. Erinnert ein Jahr nach der letzten Prüfung an die nächste und rechtzeitig vor dem Austauschdatum an den Tausch.
+
+Voraussetzung: IP-Symcon 7.1 oder neuer (Kachel-Visualisierung).
+
+## Installation
+
+1. Den Ordner `Rauchmelderpruefung` aus der ZIP-Datei auf den Symcon-Server kopieren:
+   - Linux / SymBox / Raspberry Pi: `/var/lib/symcon/modules/Rauchmelderpruefung`
+   - Windows: `C:\ProgramData\Symcon\modules\Rauchmelderpruefung`
+2. In der Konsole unter **Kern Instanzen → Modules** auf „Neu laden“ klicken oder Symcon neu starten.
+3. Instanz hinzufügen: **Rauchmelderprüfung** (Hersteller „Zerfasm“).
+4. In der Liste jeden Melder einmal eintragen: Nummer, Geschoss, Raum und Austauschdatum (TT.MM.JJJJ). Dann **Änderungen übernehmen**.
+5. Die Instanz in der Kachel-Visualisierung als Kachel hinzufügen.
+
+## Bedienung der Kachel
+
+- **Geprüft** trägt Datum und Uhrzeit sofort ein. **Rückgängig** nimmt den Eintrag zurück.
+- Ein Tipp auf den Melder zeigt seine früheren Prüfungen. Dort lässt sich eine Prüfung nachtragen oder ein falscher Eintrag löschen.
+- **Protokoll** zeigt alle Prüfungen, neueste zuerst.
+- Eine kleine Kachel zeigt nur die Zahlen.
+
+## Erinnerungen
+
+- **Prüfung:** ein Jahr nach der letzten Prüfung. Melder ohne eingetragene Prüfung sind sofort fällig. 30 Tage vorher steht der Melder unter „Bald fällig“.
+- **Austausch:** so viele Monate vor dem Austauschdatum, wie in der Instanz eingestellt (Vorgabe 3). Nach dem Tausch das neue Datum eintragen, dann ist die Erinnerung erledigt.
+- Kontrolliert wird täglich um 9 Uhr und bei jeder Eingabe.
+- **Meldezentrale:** Ist das Meldeprotokoll IP-Symcon installiert, erscheint jede Erinnerung dort als offene Meldung mit dem Thema „Wartung“ und wird automatisch beendet. Schweregrad ist „Warnung“ (einstellbar). Für einen Push muss dieser Schweregrad im Meldeprotokoll unter „Push-Benachrichtigungen“ angehakt sein.
+
+## Gut zu wissen
+
+- Die Prüfungen hängen an der Nummer. Wird eine Nummer geändert, beginnt der Melder ohne Prüfung neu, die alten Einträge bleiben im Protokoll.
+- Die Prüfungen sind in den Symcon-Einstellungen gespeichert, also auch in deren Sicherung. Wird die Instanz gelöscht, ist das Protokoll weg.
+
+## Funktionen für Skripte
+
+| Funktion | Zweck |
+|---|---|
+| `RMP_Check($id, 'RM-01')` | Prüfung jetzt eintragen |
+| `RMP_AddCheck($id, 'RM-01', $zeitstempel)` | Prüfung nachtragen |
+| `RMP_DeleteCheck($id, $eintragID)` | Eintrag löschen |
+| `RMP_GetLog($id)` | Protokoll als JSON |
+| `RMP_Update($id)` | Fälligkeiten neu berechnen |

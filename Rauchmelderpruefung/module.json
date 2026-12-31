@@ -1,0 +1,15 @@
+{
+    "id": "{285BCA38-0691-4AB2-A1C4-95D782F77AB9}",
+    "name": "Rauchmelderpruefung",
+    "type": 3,
+    "vendor": "Zerfasm",
+    "aliases": [
+        "Rauchmelderprüfung",
+        "Rauchmelder Prüfprotokoll"
+    ],
+    "parentRequirements": [],
+    "childRequirements": [],
+    "implemented": [],
+    "prefix": "RMP",
+    "url": ""
+}
